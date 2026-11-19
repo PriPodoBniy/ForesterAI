@@ -549,11 +549,7 @@ class CfgSkeletons
 			"engine","",
 			"sparkplug","",
 			"Reflector_1_1","",
-			"Reflector_2_1","",
-			"SUGForester_Wheel_1_1","wheel_1_1",
-			"SUGForester_Wheel_2_1","wheel_2_1",
-			"SUGForester_Wheel_1_2","wheel_1_2",
-			"SUGForester_Wheel_2_2","wheel_2_2"
+			"Reflector_2_1",""
 		};
 	};
 };
