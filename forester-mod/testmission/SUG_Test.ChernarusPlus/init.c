@@ -1,0 +1,137 @@
+// Test mission for SUG_Forester (offline / DayZDiag). Spawns the car in main() (no player/menu needed),
+// logs diagnostics with the SUGTEST prefix, then exits so the logs are flushed.
+ref SUGTestRunner g_SUGTest;
+
+class SUGTestRunner
+{
+	CarScript m_Car;
+	CarScript m_Niva;
+	CarScript m_Bare;
+	CarScript m_NivaFull;
+
+	void Start()
+	{
+		vector cp = "7500 0 7500";
+		cp[1] = GetGame().SurfaceY(cp[0], cp[2]) + 1.0;
+		Object o = GetGame().CreateObjectEx("SUG_Forester", cp, ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS);
+		Print("SUGTEST: created " + o);
+		Object n = GetGame().CreateObjectEx("OffroadHatchback", cp + "0 0 25", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS);
+		Class.CastTo(m_Niva, n);
+		Class.CastTo(m_Bare, GetGame().CreateObjectEx("SUG_Forester", cp + "25 0 0", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS));
+		Class.CastTo(m_NivaFull, GetGame().CreateObjectEx("OffroadHatchback", cp + "25 0 25", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS));
+		if (m_NivaFull)
+			m_NivaFull.OnDebugSpawn();
+		if (Class.CastTo(m_Car, o))
+		{
+			m_Car.OnDebugSpawn();
+			dBodyActive(m_Car, ActiveState.ACTIVE);
+			if (m_Niva)
+				dBodyActive(m_Niva, ActiveState.ACTIVE);
+			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Report, 5000, false);
+		}
+		else
+		{
+			Print("SUGTEST: FAILED to create SUG_Forester");
+			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Quit, 2000, false);
+		}
+	}
+
+	void MemPoint(string name)
+	{
+		vector v = m_Car.GetMemoryPointPos(name);
+		Print("SUGTEST: mem " + name + " = " + v);
+	}
+
+	void Report()
+	{
+		string srcv;
+		GetGame().ConfigGetText("CfgVehicles SUG_Forester AnimationSources DoorsDriver source", srcv);
+		Print("SUGTEST: cfg src " + srcv + " initPhase " + GetGame().ConfigGetFloat("CfgVehicles SUG_Forester AnimationSources damper_1_1 initPhase") + " niva " + GetGame().ConfigGetFloat("CfgVehicles OffroadHatchback AnimationSources damper_1_1 initPhase"));
+		CarScript car = m_Car;
+		Print("SUGTEST: report for " + car.GetType());
+		int n = car.GetInventory().AttachmentCount();
+		Print("SUGTEST: attachments " + n);
+		for (int i = 0; i < n; i++)
+		{
+			EntityAI att = car.GetInventory().GetAttachmentFromIndex(i);
+			Print("SUGTEST: attachment " + att.GetType());
+		}
+		array<string> slots = {"SUGForester_DriverDoors", "SUGForester_CoDriverDoors", "SUGForester_Cargo1Doors", "SUGForester_Cargo2Doors", "SUGForester_Hood", "SUGForester_Trunk"};
+		foreach (string s: slots)
+			Print("SUGTEST: doorstate " + s + " = " + car.GetCarDoorsState(s));
+		array<string> srcs = {"DoorsDriver", "DoorsCoDriver", "DoorsCargo1", "DoorsCargo2", "DoorsHood", "DoorsTrunk", "damper_1_1", "damper_2_1", "damper_1_2", "damper_2_2"};
+		foreach (string src: srcs)
+			Print("SUGTEST: phase " + src + " = " + car.GetAnimationPhase(src));
+		array<string> pts = {"pos_driver", "pos_codriver", "pos_cargo1", "pos_cargo2", "wheel_1_1_axis", "wheel_2_2_axis", "wheel_1_1_damper_land", "light_left", "axis_doors_driver", "dmgZone_front", "ptcexhaust_start"};
+		foreach (string pt: pts)
+			MemPoint(pt);
+		Print("SUGTEST: crew size " + car.CrewSize());
+		Print("SUGTEST: health " + car.GetHealth("", ""));
+		Print("SUGTEST: fuel " + car.GetFluidFraction(CarFluid.FUEL));
+		Print("SUGTEST: pos " + car.GetPosition() + " ori " + car.GetOrientation());
+		SetVelocity(m_Car, "0 6 0");
+		SetVelocity(m_Bare, "0 6 0");
+		SetVelocity(m_Niva, "0 6 0");
+		Print("SUGTEST: positions at kick forest " + m_Car.GetPosition() + " niva " + m_Niva.GetPosition());
+		car.SetAnimationPhase("DoorsDriver", 1);
+		car.SetAnimationPhase("DoorsHood", 1);
+		car.SetAnimationPhase("DoorsTrunk", 1);
+		car.SetAnimationPhase("damper_1_1", 1);
+		car.SetAnimationPhase("damper_1_2", 1);
+		string selbase[] = {"doors_driver", "doors_hood", "doors_trunk", "wheel_1_1", "wheel_1_2", "doors_codriver"};
+		for (int q = 0; q < 6; q++)
+			Print("SUGTEST: selpos BEFORE " + selbase[q] + " = " + car.GetSelectionPositionMS(selbase[q]));
+		if (m_Niva)
+		{
+			Print("SUGTEST: NIVA phases DoorsDriver " + m_Niva.GetAnimationPhase("DoorsDriver") + " damper_1_1 " + m_Niva.GetAnimationPhase("damper_1_1") + " SeatDriver " + m_Niva.GetAnimationPhase("SeatDriver"));
+			m_Niva.SetAnimationPhase("DoorsDriver", 1);
+			Print("SUGTEST: NIVA pos_driver " + m_Niva.GetMemoryPointPos("pos_driver") + " pos_codriver " + m_Niva.GetMemoryPointPos("pos_codriver") + " wheel_1_1_axis " + m_Niva.GetMemoryPointPos("wheel_1_1_axis") + " damper_land " + m_Niva.GetMemoryPointPos("wheel_1_1_damper_land") + " light_left " + m_Niva.GetMemoryPointPos("light_left"));
+		}
+		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Finish, 5000, false);
+	}
+
+	void Finish()
+	{
+		Print("SUGTEST: pos after 5s " + m_Car.GetPosition() + " wheels " + m_Car.WheelCount() + " niva wheels " + m_Niva.WheelCount() + " niva pos " + m_Niva.GetPosition());
+		Print("SUGTEST: BARE forester damper " + m_Bare.GetAnimationPhase("damper_1_1") + " " + m_Bare.GetAnimationPhase("damper_1_2") + " mass " + dBodyGetMass(m_Bare) + " pos " + m_Bare.GetPosition());
+		Print("SUGTEST: FULL niva damper " + m_NivaFull.GetAnimationPhase("damper_1_1") + " " + m_NivaFull.GetAnimationPhase("damper_1_2") + " mass " + dBodyGetMass(m_NivaFull) + " pos " + m_NivaFull.GetPosition());
+		Print("SUGTEST: damper phases forest " + m_Car.GetAnimationPhase("damper_1_1") + " " + m_Car.GetAnimationPhase("damper_1_2") + " niva " + m_Niva.GetAnimationPhase("damper_1_1") + " " + m_Niva.GetAnimationPhase("damper_1_2"));
+		Print("SUGTEST: FOREST mass " + dBodyGetMass(m_Car) + " active " + dBodyIsActive(m_Car) + " speed " + GetVelocity(m_Car));
+		if (m_Niva)
+			Print("SUGTEST: NIVA mass " + dBodyGetMass(m_Niva) + " active " + dBodyIsActive(m_Niva) + " pos " + m_Niva.GetPosition());
+		string selbase[] = {"doors_driver", "doors_hood", "doors_trunk", "wheel_1_1", "wheel_1_2", "doors_codriver"};
+		for (int q = 0; q < 6; q++)
+			Print("SUGTEST: selpos AFTER " + selbase[q] + " = " + m_Car.GetSelectionPositionMS(selbase[q]));
+		if (m_Niva)
+			Print("SUGTEST: NIVA DoorsDriver after set " + m_Niva.GetAnimationPhase("DoorsDriver"));
+		Print("SUGTEST: FOREST init phases damper_2_1 " + m_Car.GetAnimationPhase("damper_2_1") + " DoorsCoDriver " + m_Car.GetAnimationPhase("DoorsCoDriver") + " HideDestroyed_1_1 " + m_Car.GetAnimationPhase("HideDestroyed_1_1"));
+		Print("SUGTEST: phases after: driver " + m_Car.GetAnimationPhase("DoorsDriver") + " hood " + m_Car.GetAnimationPhase("DoorsHood") + " damper11 " + m_Car.GetAnimationPhase("damper_1_1"));
+		Print("SUGTEST: DONE");
+		Quit();
+	}
+
+	void Quit()
+	{
+		GetGame().RequestExit(0);
+	}
+}
+
+void main()
+{
+	Print("SUGTEST: main()");
+	GetGame().GetWorld().SetDate(2026, 6, 15, 12, 0);
+	g_SUGTest = new SUGTestRunner();
+	g_SUGTest.Start();
+}
+
+class CustomMission: MissionServer
+{
+	override void StartingEquipSetup(PlayerBase player, bool clothesChosen)
+	{
+	}
+}
+
+Mission CreateCustomMission(string path)
+{
+	return new CustomMission();
+}

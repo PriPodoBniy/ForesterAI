@@ -1,0 +1,66 @@
+class CfgPatches
+{
+	class SUG_Forester
+	{
+		units[] = {"SUG_Forester"};
+		weapons[] = {};
+		requiredVersion = 0.1;
+		requiredAddons[] = {"DZ_Data", "DZ_Vehicles_Wheeled"};
+	};
+};
+
+class CfgVehicles
+{
+	class OffroadHatchback;
+
+	class SUG_Forester: OffroadHatchback
+	{
+		scope = 2;
+		displayName = "Subaru Forester SF5 Turbo";
+		descriptionShort = "Subaru Forester SF5 Turbo, AWD, left-hand drive";
+		model = "\SUG_Forester\vehicles\foresternowhell.p3d";
+
+		class SimulationModule: SimulationModule
+		{
+			drive = "DRIVE_AWD";
+
+			class Engine: Engine
+			{
+				torqueCurve[] = {600, 0, 900, 120, 2500, 350, 3500, 400, 4500, 380, 6800, 200, 7200, 0};
+				rpmIdle = 900;
+				rpmMin = 1000;
+				rpmClutch = 2000;
+				rpmRedline = 6800;
+				inertia = 0.16;
+			};
+
+			class Gearbox: Gearbox
+			{
+				type = "GEARBOX_MANUAL";
+				reverse = 3.526;
+				ratios[] = {3.2, 2.1, 1.5, 1.15, 0.95, 0.8};
+			};
+
+			class Axles: Axles
+			{
+				class Front: Front
+				{
+					class Differential
+					{
+						ratio = 3.9;
+						type = "DIFFERENTIAL_OPEN";
+					};
+				};
+
+				class Rear: Rear
+				{
+					class Differential
+					{
+						ratio = 3.9;
+						type = "DIFFERENTIAL_OPEN";
+					};
+				};
+			};
+		};
+	};
+};

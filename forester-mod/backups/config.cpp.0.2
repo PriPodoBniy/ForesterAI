@@ -1,0 +1,99 @@
+class CfgPatches
+{
+	class SUG_Forester
+	{
+		units[] = {"SUG_Forester"};
+		weapons[] = {};
+		requiredVersion = 0.1;
+		requiredAddons[] = {"DZ_Data", "DZ_Vehicles_Wheeled"};
+	};
+};
+
+class CfgVehicles
+{
+	class CarScript;
+
+	// External declaration of the parent chain, so that the child can inherit
+	// the vanilla Niva simulation classes instead of redefining them.
+	class OffroadHatchback: CarScript
+	{
+		class SimulationModule
+		{
+			class Engine;
+			class Clutch;
+			class Gearbox;
+			class CentralDifferential;
+			class Axles
+			{
+				class Front;
+				class Rear;
+			};
+		};
+	};
+
+	class SUG_Forester: OffroadHatchback
+	{
+		scope = 2;
+		displayName = "$STR_SUG_Forester_Name";
+		descriptionShort = "$STR_SUG_Forester_Desc";
+		model = "\SUG_Forester\vehicles\foresternowhell.p3d";
+
+		class SimulationModule: SimulationModule
+		{
+			drive = "DRIVE_AWD";
+
+			class Engine: Engine
+			{
+				torqueCurve[] = {600, 0, 900, 120, 2500, 350, 3500, 400, 4500, 380, 6800, 200, 7200, 0};
+				rpmIdle = 900;
+				rpmMin = 1000;
+				rpmClutch = 2000;
+				rpmRedline = 6800;
+				inertia = 0.16;
+			};
+
+			// Vanilla Niva clutch passes only 240 Nm; this engine peaks at 400 Nm,
+			// so the inherited value would cap the turbo torque.
+			class Clutch: Clutch
+			{
+				maxTorqueTransfer = 480;
+				uncoupleTime = 0.25;
+				coupleTime = 0.4;
+			};
+
+			class CentralDifferential: CentralDifferential
+			{
+				ratio = 1.5;
+				type = "DIFFERENTIAL_LOCKED";
+			};
+
+			class Gearbox: Gearbox
+			{
+				type = "GEARBOX_MANUAL";
+				reverse = 3.526;
+				ratios[] = {3.2, 2.1, 1.5, 1.15, 0.95, 0.8};
+			};
+
+			class Axles: Axles
+			{
+				class Front: Front
+				{
+					class Differential
+					{
+						ratio = 3.9;
+						type = "DIFFERENTIAL_OPEN";
+					};
+				};
+
+				class Rear: Rear
+				{
+					class Differential
+					{
+						ratio = 3.9;
+						type = "DIFFERENTIAL_OPEN";
+					};
+				};
+			};
+		};
+	};
+};
