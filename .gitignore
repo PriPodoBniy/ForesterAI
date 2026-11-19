@@ -24,3 +24,6 @@ forester-mod/build-ab.log
 __pycache__/
 *.pyc
 *.bak
+
+# Claude Code agent worktrees (local only)
+.claude/worktrees/
