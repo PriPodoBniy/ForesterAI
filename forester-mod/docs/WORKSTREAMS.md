@@ -59,4 +59,4 @@ powershell -File forester-mod\scripts\run_cycle.ps1     # assets -> config -> Ad
 | sounds | в работе | — | — |
 | gameplay | в работе | — | — |
 | textures | в работе | — | — |
-| release | в работе | — | — |
+| release | готово | да (8f3a747) | `scripts/sign_release.ps1` прогнать на Windows (путь к DsUtils) |
