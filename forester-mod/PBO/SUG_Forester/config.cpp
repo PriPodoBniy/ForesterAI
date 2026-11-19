@@ -183,7 +183,7 @@ class CfgVehicles
 			"SUGForester_Wheel_2_2"
 		};
 		rotationFlags=4;
-		radiusByDamage[]={0,0.589,0.52,0.52,0.9998,0.43,0.9999,0.35};
+		radiusByDamage[]={0,0.589,0.3,0.52,0.9998,0.43,0.9999,0.35};
 		radius=0.589;
 		width=0.404;
 		tyreType=0;
@@ -198,6 +198,7 @@ class CfgVehicles
 	{
 		scope=2;
 		displayName="$STR_SUG_Forester_Wheel_Ruined0";
+		descriptionShort="$STR_SUG_Forester_Wheel_Ruined1";
 		model="\SUG_Forester\vehicles\forester_wheel_destroyed.p3d";
 		radius=0.41;
 		width=0.404;
@@ -692,12 +693,14 @@ class CfgVehicles
 			class Gearbox
 			{
 				type="GEARBOX_MANUAL";
-				reverse=3.526;
-				ratios[]={3.2,2.1,1.5,1.15,0.95,0.8};
+				// SF5 S/tb 5MT (see docs/physics-analysis.md); was reverse=3.526, ratios[]={3.2,2.1,1.5,1.15,0.95,0.8}
+				reverse=3.416;
+				ratios[]={3.454,1.947,1.366,0.972,0.738};
 			};
 			class CentralDifferential
 			{
-				ratio=1.5;
+				// 1.0 = no transfer reduction, so the total ratio is gear x axle in every interpretation; was 1.5
+				ratio=1.0;
 				type="DIFFERENTIAL_LOCKED";
 			};
 			class Axles: Axles
@@ -710,7 +713,8 @@ class CfgVehicles
 					wheelHubRadius=0.25;
 					class Differential
 					{
-						ratio=3.9;
+						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
+						ratio=7.88;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
@@ -743,7 +747,8 @@ class CfgVehicles
 					wheelHubRadius=0.25;
 					class Differential
 					{
-						ratio=3.9;
+						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
+						ratio=7.88;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
