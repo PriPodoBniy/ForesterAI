@@ -20,6 +20,7 @@ log = []
 # -------------------------------------------------------------------- constants
 WHEEL_R = 0.589            # radius of the supplied wheel FBX (1.178 m dia)
 WHEEL_W = 0.404
+WHEEL_MASS = 20.0          # kg in the wheel item's Geometry LOD (both reference mods use 20)
 WHEEL_CY = -1.103          # wheel centre height in model space (before lift)
 WHEEL_X = 1.228
 WHEEL_Z_F, WHEEL_Z_R = 0.10, 4.62
@@ -508,11 +509,19 @@ def build_wheel(name, squash=1.0):
             L.faces[fi]['verts'][k][1] = len(L.normals) if False else L.faces[fi]['verts'][k][1]
             L.faces[fi]['verts'][k][2] = p[2]; L.faces[fi]['verts'][k][3] = p[3]
     out = [L]
-    for res in (1e13, 7e15):
+    # LOD set as in working community wheel proxies (Land Rover / TrailTester mods: Geometry with #Mass# 20,
+    # Memory with wheel/ce_center/ce_radius, View Geometry, Fire Geometry)
+    for res in (1e13, 1e15, 6e15, 7e15):
         g = mlod.new_lod(res)
-        rr = WHEEL_R * (squash if squash != 1.0 else 1.0)
+        if res == 1e15:
+            for sel, p in (('wheel', (0.0, 0.0, 0.0)), ('ce_center', (0.0, 0.0, 0.0)), ('ce_radius', (0.0, 0.0, WHEEL_R))):
+                mlod.new_selection(g, sel, points=[mlod.add_point(g, *p)])
+            out.append(g)
+            continue
         mlod.add_prism(g, ['Component01'], 0.0, 0.0, 0.0, WHEEL_R * 0.98, WHEEL_W / 2, 16)
         mlod.add_prop(g, 'autocenter', '0')
+        if res == 1e13:   # item mass lives in the Geometry LOD only
+            g.tags.insert(len(g.tags) - 1, [1, '#Mass#', bytearray(struct.pack('<%df' % len(g.pts), *([WHEEL_MASS / len(g.pts)] * len(g.pts))))])
         out.append(g)
     mlod.write(out, os.path.join(OUT, name))
 
