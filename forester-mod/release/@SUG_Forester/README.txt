@@ -5,6 +5,8 @@ SUG Forester 0.2  -  Subaru Forester SF5 Turbo for DayZ (1.30+)
   @SUG_Forester\Addons\SUG_Forester.pbo           мод / the mod
   ПОДПИСЬ: PBO НЕ ПОДПИСАН. Подпишите Addons\SUG_Forester.pbo своим ключом (DSSignFile.exe <ваш.biprivatekey> SUG_Forester.pbo),
   положите получившийся .bisign рядом с PBO, а ваш .bikey - в keys\ сервера.
+  Автоматически (из репозитория): powershell -File forester-mod\scripts\sign_release.ps1  - создаст ключ ВНЕ репозитория,
+  подпишет все PBO в Addons\ и положит .bikey в @SUG_Forester\Keys\.
   server-snippets (в репозитории: forester-mod\server-snippets): types.xml.snippet, cfgspawnabletypes.xml.snippet
 
 УСТАНОВКА НА КЛИЕНТ / CLIENT
