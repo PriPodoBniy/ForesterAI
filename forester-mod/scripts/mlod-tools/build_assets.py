@@ -280,6 +280,10 @@ for k, (x, y, z) in WHEELS.items():
     mp(k + '_removing', (x + out_sign * 0.6, y, z))
     if k.endswith('_1'):
         mp(k.replace('wheel', 'steer_hub') + '_axis', (x, y - 0.3, z), (x, y + 0.3, z))
+    # damper translation axis: exactly 1 m long, pointing up (+Y). A "translation" animation moves by
+    # offset * (distance of the two axis points), so 1 m keeps model.cfg offset0/offset1 in metres.
+    # Without an axis binarize wrote offset0=offset1=0 (checked in the built 0.2 PBO): dampers never moved.
+    mp(k.replace('wheel', 'damper') + '_axis', (x, y, z), (x, y + 1.0, z))
 mp('dmgZone_front', (0.0, -0.45, -1.3)); mp('dmgZone_back', (0.0, -0.30, 6.3)); mp('dmgZone_roof', (0.0, 0.95, 2.8))
 mp('dmgZone_fender_1_1', (1.45, -0.45, WHEEL_Z_F)); mp('dmgZone_fender_2_1', (-1.40, -0.45, WHEEL_Z_F))
 mp('dmgZone_fender_1_2', (1.45, -0.45, WHEEL_Z_R)); mp('dmgZone_fender_2_2', (-1.40, -0.45, WHEEL_Z_R))
