@@ -381,6 +381,53 @@ class CfgSlots
 {
 ''' + slots + '''};
 
+// Proxy model -> inventory slot mapping, so attached parts are drawn on the car (pattern of Expansion UAZ and
+// other released vehicle mods). ProxyVehiclePart is declared by vanilla; class name = "Proxy" + p3d file name.
+class CfgNonAIVehicles
+{
+	class ProxyVehiclePart;
+	class Proxyforester_wheel: ProxyVehiclePart
+	{
+		model="\\SUG_Forester\\vehicles\\forester_wheel.p3d";
+		inventorySlot[]={"SUGForester_Wheel_1_1","SUGForester_Wheel_1_2","SUGForester_Wheel_2_1","SUGForester_Wheel_2_2"};
+	};
+	class Proxyforester_wheel_destroyed: ProxyVehiclePart
+	{
+		model="\\SUG_Forester\\vehicles\\forester_wheel_destroyed.p3d";
+		inventorySlot[]={"SUGForester_Wheel_1_1","SUGForester_Wheel_1_2","SUGForester_Wheel_2_1","SUGForester_Wheel_2_2"};
+	};
+	class Proxyforester_door_1_1: ProxyVehiclePart
+	{
+		model="\\SUG_Forester\\vehicles\\forester_door_1_1.p3d";
+		inventorySlot[]={"SUGForester_DriverDoors"};
+	};
+	class Proxyforester_door_2_1: ProxyVehiclePart
+	{
+		model="\\SUG_Forester\\vehicles\\forester_door_2_1.p3d";
+		inventorySlot[]={"SUGForester_CoDriverDoors"};
+	};
+	class Proxyforester_door_1_2: ProxyVehiclePart
+	{
+		model="\\SUG_Forester\\vehicles\\forester_door_1_2.p3d";
+		inventorySlot[]={"SUGForester_Cargo1Doors"};
+	};
+	class Proxyforester_door_2_2: ProxyVehiclePart
+	{
+		model="\\SUG_Forester\\vehicles\\forester_door_2_2.p3d";
+		inventorySlot[]={"SUGForester_Cargo2Doors"};
+	};
+	class Proxyforester_hood: ProxyVehiclePart
+	{
+		model="\\SUG_Forester\\vehicles\\forester_hood.p3d";
+		inventorySlot[]={"SUGForester_Hood"};
+	};
+	class Proxyforester_trunk: ProxyVehiclePart
+	{
+		model="\\SUG_Forester\\vehicles\\forester_trunk.p3d";
+		inventorySlot[]={"SUGForester_Trunk"};
+	};
+};
+
 class CfgVehicles
 {
 	class Inventory_Base;
