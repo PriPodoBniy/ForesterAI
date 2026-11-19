@@ -558,11 +558,7 @@ class CfgSkeletons
 			"engine","",
 			"sparkplug","",
 			"Reflector_1_1","",
-			"Reflector_2_1","",
-			"SUGForester_Wheel_1_1","wheel_1_1",
-			"SUGForester_Wheel_2_1","wheel_2_1",
-			"SUGForester_Wheel_1_2","wheel_1_2",
-			"SUGForester_Wheel_2_2","wheel_2_2"
+			"Reflector_2_1",""
 		};
 	};
 };
@@ -585,9 +581,11 @@ class CfgModels
 		{
 			class damper_1_1
 			{
-				type="translationY";
+				type="translation";
 				source="damper_1_1";
 				selection="damper_1_1";
+				axis="damper_1_1_axis";
+				memory=1;
 				minValue=0;
 				maxValue=1;
 				offset0=-0.108;
@@ -597,12 +595,15 @@ class CfgModels
 			{
 				source="damper_2_1";
 				selection="damper_2_1";
+				axis="damper_2_1_axis";
 			};
 			class damper_1_2
 			{
-				type="translationY";
+				type="translation";
 				source="damper_1_2";
 				selection="damper_1_2";
+				axis="damper_1_2_axis";
+				memory=1;
 				minValue=0;
 				maxValue=1;
 				offset0=-0.138;
@@ -612,6 +613,7 @@ class CfgModels
 			{
 				source="damper_2_2";
 				selection="damper_2_2";
+				axis="damper_2_2_axis";
 			};
 			class steering_hub_1_1
 			{
