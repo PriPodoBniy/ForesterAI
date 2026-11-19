@@ -56,7 +56,7 @@ powershell -File forester-mod\scripts\run_cycle.ps1     # assets -> config -> Ad
 | Поток | Статус | В хабе | Нужно проверить в игре |
 |---|---|---|---|
 | model | в работе | — | — |
-| sounds | в работе | — | — |
+| sounds | Stage A готов, Stage B ждёт согласия на закачки | да (2bc8493) | собрать `build_sounds.ps1`, ехать: мотор Rpm0–5, шины, дождь; RPT без ошибок soundset; `verify_vanilla_soundsets.ps1` на P: |
 | gameplay | в работе | — | — |
 | textures | в работе | — | — |
 | release | готово | да (8f3a747) | `scripts/sign_release.ps1` прогнать на Windows (путь к DsUtils) |
