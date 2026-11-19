@@ -171,12 +171,14 @@ sim = '''class SimulationModule: SimulationModule
 			class Gearbox
 			{
 				type="GEARBOX_MANUAL";
-				reverse=3.526;
-				ratios[]={3.2,2.1,1.5,1.15,0.95,0.8};
+				// SF5 S/tb 5MT (see docs/physics-analysis.md); was reverse=3.526, ratios[]={3.2,2.1,1.5,1.15,0.95,0.8}
+				reverse=3.416;
+				ratios[]={3.454,1.947,1.366,0.972,0.738};
 			};
 			class CentralDifferential
 			{
-				ratio=1.5;
+				// 1.0 = no transfer reduction, so the total ratio is gear x axle in every interpretation; was 1.5
+				ratio=1.0;
 				type="DIFFERENTIAL_LOCKED";
 			};
 			class Axles: Axles
@@ -189,7 +191,8 @@ sim = '''class SimulationModule: SimulationModule
 					wheelHubRadius=0.25;
 					class Differential
 					{
-						ratio=3.9;
+						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
+						ratio=7.88;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
@@ -222,7 +225,8 @@ sim = '''class SimulationModule: SimulationModule
 					wheelHubRadius=0.25;
 					class Differential
 					{
-						ratio=3.9;
+						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
+						ratio=7.88;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
@@ -281,10 +285,15 @@ for cname in list(final):
     final[cname] = strmap(final[cname], cname)
 
 final['SUG_Forester_Wheel'] = (final['SUG_Forester_Wheel']
-    .replace('radiusByDamage[]={0,0.34,0.30000001,0.30000001,0.99980003,0.25,0.99989998,0.2};', 'radiusByDamage[]={0,0.589,0.52,0.52,0.9998,0.43,0.9999,0.35};')
+    .replace('radiusByDamage[]={0,0.34,0.30000001,0.30000001,0.99980003,0.25,0.99989998,0.2};', 'radiusByDamage[]={0,0.589,0.3,0.52,0.9998,0.43,0.9999,0.35};')
     .replace('radius=0.34;', 'radius=0.589;').replace('width=0.14;', 'width=0.404;').replace('tyreRollResistance=0.0080000004;', 'tyreRollResistance=0.012;'))
 final['SUG_Forester_Wheel_Ruined'] = (final['SUG_Forester_Wheel_Ruined']
     .replace('radius=0.23800001;', 'radius=0.41;').replace('width=0.18000001;', 'width=0.404;'))
+# the vanilla ruined wheel has no descriptionShort (it would inherit the intact wheel's text): wire our own key
+if 'descriptionShort=' not in final['SUG_Forester_Wheel_Ruined']:
+    final['SUG_Forester_Wheel_Ruined'] = re.sub(r'(\n(\t+)displayName="\$STR_SUG_Forester_Wheel_Ruined0";)',
+                                                r'\1\n\2descriptionShort="$STR_SUG_Forester_Wheel_Ruined1";',
+                                                final['SUG_Forester_Wheel_Ruined'], count=1)
 veh = veh.replace('frontReflectorMatOff="SUG_Forester\\data\\forester_paint.rvmat"', 'frontReflectorMatOff="SUG_Forester\\data\\forester_lights.rvmat"')
 final['SUG_Forester'] = veh
 
