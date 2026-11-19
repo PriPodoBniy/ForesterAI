@@ -1,0 +1,21 @@
+# Vanilla DayZ data unpacked for reference (Bohemia content, ~890 MB) - never publish
+forester-mod/verify-base/
+forester-mod/verify-final/
+forester-mod/verify-unpacked/
+
+# Temporary / test build output
+forester-mod/build-temp/
+forester-mod/build-temp-0.2/
+forester-mod/build-temp-bin/
+forester-mod/build-temp-test/
+forester-mod/test-out/
+forester-mod/test-pbo/
+forester-mod/testprofile/
+forester-mod/build-ab.log
+*.log
+*.rpt
+
+# Secrets: signing private keys must never go to the repo
+*.biprivatekey
+*.pem
+.env
