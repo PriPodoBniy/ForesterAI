@@ -1,0 +1,61 @@
+# Vanilla DayZ soundset / class names used by PBO/SUG_Forester_Sounds/config.cpp, with public evidence.
+# We never had the vanilla config itself (no DayZ / P: drive in the agent container). Evidence = public mods that
+# either RE-DECLARE the vanilla class (an override only makes sense if the class exists) or REFERENCE it without
+# defining it (so it must come from vanilla). Read for names only, nothing copied.
+#
+# Sources (checked 2026-11-19):
+#   B = github.com/Bastion-RP/BastionMod  BastionMisc/CodaAdjustedItems/sounds/notconfig.cpp   (re-declares vanilla CfgSoundSets)
+#   E = github.com/salutesh/DayZ-Expansion-Scripts (experimental)  DayZExpansion/Sounds/Vehicles/Ground/CivilianSedan/config.cpp
+#       (references in soundSetsFilter[]/soundSetsInt[] of its own sedan; requiredAddons {"DZ_Sounds_Effects"})
+#   V = github.com/viaguy/vehicle-rework  config.cpp  (overrides vanilla class CivilianSedan: CarScript { class Sounds })
+#   S = stardz-team.github.io DayZ-Modding-Wiki en/08-tutorials/10-vehicle-mod: CfgPatches DZ_Sounds_Effects lives in
+#       DZ/sounds/hpp/config.cpp, requiredAddons {"DZ_Data","DZ_Vehicles_Wheeled","DZ_Vehicles_Water"}
+#   R = this repo: PBO/SUG_Forester/scripts/4_World/SUG_Forester.c (already used by the 0.2 script, i.e. owner-tested)
+#
+# status: ok      = defined/overridden in B, or referenced by 2+ independent sources -> used ACTIVE
+#         single  = one public source only -> commented out in config.cpp with "TODO verify against P:\DZ\sounds\..."
+# Config class names are matched case-insensitively by the engine as far as we can tell (B and E spell
+# "_EXT_"/"_Ext_" differently and both ship); we use B's spelling where B re-declares the class.
+#
+# name                                                    status  sources
+DZ_Sounds_Effects                                         ok      S E V   (CfgPatches class, requiredAddons)
+CivilianSedan_Engine_Ext_Rpm0_SoundSet                    ok      B E V
+CivilianSedan_Engine_Ext_Rpm1_SoundSet                    ok      B E V
+CivilianSedan_Engine_Ext_Rpm2_SoundSet                    ok      B E V
+CivilianSedan_Engine_Ext_Rpm3_SoundSet                    ok      B E V
+CivilianSedan_Engine_Ext_Rpm4_SoundSet                    ok      B E V
+CivilianSedan_Engine_Ext_Rpm5_SoundSet                    ok      B E V
+CivilianSedan_Engine_Offload_Ext_Rpm1_SoundSet            ok      B E V
+CivilianSedan_Engine_Offload_Ext_Rpm2_SoundSet            ok      B E V
+CivilianSedan_Engine_Offload_Ext_Rpm3_SoundSet            ok      B E V
+CivilianSedan_Engine_Offload_Ext_Rpm4_SoundSet            ok      B E V
+CivilianSedan_Engine_Offload_Ext_Rpm5_SoundSet            ok      B E V
+CivilianSedan_Engine_Ext_Broken_SoundSet                  ok      B E V
+CivilianSedan_Tires_rock_slow_EXT_SoundSet                ok      B E V
+CivilianSedan_Tires_rock_fast_EXT_SoundSet                ok      B E V
+CivilianSedan_Tires_grass_slow_EXT_SoundSet               ok      B E V
+CivilianSedan_Tires_grass_fast_EXT_SoundSet               ok      B E V
+CivilianSedan_Tires_gravel_slow_EXT_SoundSet              ok      B E V
+CivilianSedan_Tires_gravel_fast_EXT_SoundSet              ok      B E V
+CivilianSedan_Tires_gravel_dust_fast_EXT_SoundSet         ok      B E V
+CivilianSedan_Tires_asphalt_slow_EXT_SoundSet             ok      B E V
+CivilianSedan_Tires_asphalt_fast_EXT_SoundSet             ok      B E V
+CivilianSedan_Tires_water_slow_EXT_SoundSet               ok      B E V
+CivilianSedan_Tires_water_fast_EXT_SoundSet               ok      B E V
+CivilianSedan_Tires_asphalt_fast_general_INT_SoundSet     ok      B E
+CivilianSedan_skid_dirt_SoundSet                          ok      E V
+CivilianSedan_dirt_turn_SoundSet                          ok      E V
+CivilianSedan_Rain_Ext_SoundSet                           ok      E V
+CivilianSedan_Tires_ice_slow_Ext_SoundSet                 single  E
+CivilianSedan_Tires_ice_fast_Ext_SoundSet                 single  E
+CivilianSedan_Tires_snow_slow_Ext_SoundSet                single  E
+CivilianSedan_Tires_snow_fast_Ext_SoundSet                single  E
+CivilianSedan_Wind_SoundSet                               single  E
+CivilianSedan_damper_left_SoundSet                        single  V
+CivilianSedan_damper_right_SoundSet                       single  V
+# base classes used only by the Stage B draft (stageB_draft.hpp.txt), not by the active config
+baseEngineCivilianSedan_EXT_SoundSet                      ok      B
+baseVehiclesCivilianSedan_SoundSet                        ok      B
+# script-side names already used by SUG_Forester.c (not part of this addon, listed for completeness)
+CivilianSedan_engine_start_SoundSet                       ok      B R
+CivilianSedan_engine_stop_SoundSet                        ok      B R
