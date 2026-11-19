@@ -19,3 +19,8 @@ forester-mod/build-ab.log
 *.biprivatekey
 *.pem
 .env
+
+# Python caches / editor backups (existing tracked .bak files are kept on purpose)
+__pycache__/
+*.pyc
+*.bak

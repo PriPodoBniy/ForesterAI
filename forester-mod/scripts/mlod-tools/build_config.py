@@ -7,7 +7,8 @@ Run with any python 3:  python build_config.py <PBO\\SUG_Forester dir>
 import re, sys, os
 
 OUT = sys.argv[1]
-VAN = r'P:\DZ\vehicles\wheeled\config.cpp'
+# vanilla Bohemia config (P: drive from DayZ Tools); never commit it. Override with SUG_DZ_WHEELED_CONFIG
+VAN = os.environ.get('SUG_DZ_WHEELED_CONFIG') or r'P:\DZ\vehicles\wheeled\config.cpp'
 text = open(VAN, encoding='utf-8', errors='replace').read()
 
 

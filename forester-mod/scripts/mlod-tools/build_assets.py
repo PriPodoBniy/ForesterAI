@@ -10,7 +10,9 @@ import sys, os, json, math, struct, copy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mlod
 
-SRC = r'D:\ForesterAI\forester-source\ForesterNoWhellBackUp.p3d'
+# repo-relative (works on Windows D:\ForesterAI and on Linux checkouts); override with SUG_FORESTER_SRC
+SRC = os.environ.get('SUG_FORESTER_SRC') or os.path.normpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'forester-source', 'ForesterNoWhellBackUp.p3d'))
 FBX_JSON, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
 log = []
