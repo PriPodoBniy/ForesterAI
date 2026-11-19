@@ -1,5 +1,13 @@
 // Subaru Forester SF5 Turbo - script class.
-// Door / hood / trunk / seat logic follows vanilla CivilianSedan (4 doors, 4 seats).
+// Door / hood / trunk / seat logic follows vanilla CivilianSedan (4 doors, 4 seats), checked against
+// scripts/4_world/entities/vehicles/inheritedcars/civiliansedan.c (BohemiaInteractive/DayZ-Script-Diff, master).
+//
+// Model facts this script depends on (forester.p3d, memory LOD): the model is ~1.8x real size, front is -Z,
+// driver at +X (left-hand drive). Seat 0 driver (+X front), 1 co-driver (-X front), 2 cargo1 rear-left (+X),
+// 3 cargo2 rear-right (-X). Engine memory points: ptcenginepos (0, 1.29, -2.46), dmgZone_engine (0, 1.24, -2.46).
+//
+// Where code runs: [S] server (and offline/singleplayer), [C] client only, [S+C] both (shared logic that must
+// give the same answer on both sides, e.g. action / inventory conditions).
 
 class SUG_Forester : CarScript
 {
@@ -7,6 +15,10 @@ class SUG_Forester : CarScript
 	protected ref UniversalTemperatureSourceSettings m_UTSSettings;
 	protected ref UniversalTemperatureSourceLambdaEngine m_UTSLEngine;
 
+	// [S+C] fuel-filler action component name resolved once (see GetActionCompNameFuel)
+	protected string m_SUGFuelCompName;
+
+	// [S+C] constructor
 	void SUG_Forester()
 	{
 		m_EngineStartOK 		= "CivilianSedan_engine_start_SoundSet";
@@ -25,9 +37,15 @@ class SUG_Forester : CarScript
 		m_HornComponent.RegisterSound(VehicleHornMode.SHORT, 	"CivilianSedan_Horn_Short_SoundSet");
 		m_HornComponent.RegisterSound(VehicleHornMode.LONG, 	"CivilianSedan_Horn_SoundSet");
 
-		SetEnginePos("0 1.0 -1.2");
+		// Engine position in model space (Car.SetEnginePos, proto native, 3_game/vehicles/car.c).
+		// Script use: CarScript.HandleEngineSound() places the engine start / stop / failed-start sounds at
+		// GetEnginePos() ([C], inside #ifndef SERVER). Other native uses are not documented.
+		// Value = memory point ptcenginepos of forester.p3d (engine bay centre, front axle at z=-2.26).
+		// Was "0 1.0 -1.2" (behind the hood hinge, z=-1.30, i.e. at the dashboard).
+		// Vanilla for comparison: CivilianSedan "0 0.7 1.6", OffroadHatchback "0 0.7 1.2", Sedan_02 "0 0.7 -1.7".
+		SetEnginePos("0 1.29 -2.46");
 
-		//! DEPRECATED
+		//! DEPRECATED (still declared in CarScript, kept like vanilla CivilianSedan)
 		m_CarHornShortSoundName = "CivilianSedan_Horn_Short_SoundSet";
 		m_CarHornLongSoundName	= "CivilianSedan_Horn_SoundSet";
 	}
@@ -39,6 +57,7 @@ class SUG_Forester : CarScript
 		m_UTSLEngine = null;
 	}
 
+	// [S+C] called on both; the heater (temperature source) is created on server / offline only
 	override void EEInit()
 	{
 		super.EEInit();
@@ -55,13 +74,22 @@ class SUG_Forester : CarScript
 			m_UTSLEngine						= new UniversalTemperatureSourceLambdaEngine();
 			m_UTSource							= new UniversalTemperatureSource(this, m_UTSSettings, m_UTSLEngine);
 		}
+
+		#ifdef DIAG_DEVELOPER
+		// Diagnostics for the owner's DayZDiag test run (scripts/run_cycle.ps1 greps SUGTEST lines).
+		// Only compiled in diag builds; does nothing in retail.
+		Print("SUGTEST: gameplay enginePos " + GetEnginePos() + " gears " + GetGearCount() + " redline " + EngineGetRPMRedline());
+		Print("SUGTEST: gameplay refill memPoint " + MemoryPointExists("refill") + " pos_fuel " + MemoryPointExists("pos_fuel") + " fuelComp '" + GetActionCompNameFuel() + "' fuelDist " + GetActionDistanceFuel());
+		#endif
 	}
 
+	// [S+C]
 	override bool NeedElectricitySourceDevice()
 	{
 		return true;
 	}
 
+	// [S+C]
 	override EntityAI GetElectricitySourceDevice()
 	{
 		super.GetElectricitySourceDevice();
@@ -69,11 +97,13 @@ class SUG_Forester : CarScript
 		return GetInventory().FindAttachment(CarBattery.SLOT_ID);
 	}
 
+	// [S+C]
 	override string GetElectricitySourceDeviceType()
 	{
 		return "CarBattery";
 	}
 
+	// [S+C] engine callbacks; heater part is server / offline only
 	override void OnEngineStart()
 	{
 		super.OnEngineStart();
@@ -96,6 +126,11 @@ class SUG_Forester : CarScript
 		}
 	}
 
+	// [S] body runs on server / offline only.
+	// NOTE: like vanilla CivilianSedan / OffroadHatchback / Sedan_02 / Hatchback_02 / Offroad_02 / Truck_01 / Van_01,
+	// this override does NOT call super.EOnPostSimulate. All vanilla cars do the same, so it is kept identical;
+	// IEntity declares EOnPostSimulate as an 'event' method (1_core/proto/enentity.c) and the engine-side dispatch
+	// semantics are not documented. Do not add super here without testing (risk of running CarScript logic twice).
 	override void EOnPostSimulate(IEntity other, float timeSlice)
 	{
 		if (g_Game.IsServer() || !g_Game.IsMultiplayer())
@@ -107,16 +142,28 @@ class SUG_Forester : CarScript
 		}
 	}
 
+	// [S+C] player animation set inside the vehicle
 	override int GetAnimInstance()
 	{
 		return VehicleAnimInstances.SEDAN;
 	}
 
+	// [C] 3rd person vehicle camera (DayZPlayerCamera3rdPersonVehicle): orbit distance around
+	// vehicle origin + GetTransportCameraOffset(). Vanilla sedan 4.5 m / offset 1.3 m for a ~1.45 m tall car;
+	// scaled by the model factor 1.8 (roof of this model is at y=2.64, length ~7.4 m).
+	// Was 5.5 m with the default offset "0 1.3 0" (pivot at mid-body height, view blocked by the tailgate).
 	override float GetTransportCameraDistance()
 	{
-		return 5.5;
+		return 8.1;
 	}
 
+	// [C]
+	override vector GetTransportCameraOffset()
+	{
+		return "0 2.34 0";
+	}
+
+	// [S+C]
 	override int GetSeatAnimationType(int posIdx)
 	{
 		switch (posIdx)
@@ -134,6 +181,7 @@ class SUG_Forester : CarScript
 		return 0;
 	}
 
+	// [S+C] inventory condition (UI on client, validated on server)
 	override bool CanReleaseAttachment(EntityAI attachment)
 	{
 		if (!super.CanReleaseAttachment(attachment))
@@ -150,6 +198,9 @@ class SUG_Forester : CarScript
 		return true;
 	}
 
+	// No CanManipulateSpareWheel override (vanilla sedan has one): this car has no spare wheel slot.
+
+	// [S+C] inventory UI condition
 	override bool CanDisplayAttachmentCategory(string category_name)
 	{
 		if (!super.CanDisplayAttachmentCategory(category_name))
@@ -165,6 +216,7 @@ class SUG_Forester : CarScript
 		return true;
 	}
 
+	// [S+C]
 	override bool CanDisplayCargo()
 	{
 		if (!super.CanDisplayCargo())
@@ -176,6 +228,7 @@ class SUG_Forester : CarScript
 		return true;
 	}
 
+	// [S+C]
 	override int GetCarDoorsState(string slotType)
 	{
 		CarDoor carDoor;
@@ -210,6 +263,7 @@ class SUG_Forester : CarScript
 		return CarDoorState.DOORS_MISSING;
 	}
 
+	// [S+C] get in / get out condition
 	override bool CrewCanGetThrough(int posIdx)
 	{
 		switch (posIdx)
@@ -238,6 +292,7 @@ class SUG_Forester : CarScript
 		return false;
 	}
 
+	// [S+C]
 	override string GetDoorSelectionNameFromSeatPos(int posIdx)
 	{
 		switch (posIdx)
@@ -255,6 +310,7 @@ class SUG_Forester : CarScript
 		return super.GetDoorSelectionNameFromSeatPos(posIdx);
 	}
 
+	// [S+C]
 	override string GetDoorInvSlotNameFromSeatPos(int posIdx)
 	{
 		switch (posIdx)
@@ -272,6 +328,7 @@ class SUG_Forester : CarScript
 		return super.GetDoorInvSlotNameFromSeatPos(posIdx);
 	}
 
+	// [C] sound controllers
 	// 0 full ambient and engine sound
 	// 1 zero ambient and engine sound
 	override float OnSound(CarSoundCtrl ctrl, float oldValue)
@@ -304,6 +361,7 @@ class SUG_Forester : CarScript
 		return super.OnSound(ctrl, oldValue);
 	}
 
+	// [S+C]
 	override string GetAnimSourceFromSelection(string selection)
 	{
 		switch (selection)
@@ -325,11 +383,13 @@ class SUG_Forester : CarScript
 		return "";
 	}
 
+	// [S+C]
 	override bool IsVitalGlowPlug()
 	{
 		return false;
 	}
 
+	// [S+C]
 	override bool CanReachSeatFromSeat(int currentSeat, int nextSeat)
 	{
 		switch (currentSeat)
@@ -350,6 +410,7 @@ class SUG_Forester : CarScript
 		return false;
 	}
 
+	// [S+C]
 	override bool CanReachDoorsFromSeat(string pDoorsSelection, int pCurrentSeat)
 	{
 		switch (pCurrentSeat)
@@ -370,6 +431,65 @@ class SUG_Forester : CarScript
 		return false;
 	}
 
+	// ---- refuelling / coolant (action conditions, [S+C]) -------------------------------------------------------
+	// Vanilla Transport reads the fuel filler from memory point "refill" (Transport constructor) and ActionFillFuel
+	// requires the aimed component to carry a selection named GetActionCompNameFuel() ("refill") within
+	// GetActionDistanceFuel() (1.5 m) of that point. forester.p3d has neither a "refill" memory point nor a "refill"
+	// selection (its filler point is called "pos_fuel", which no vanilla script reads), so refuelling was impossible.
+	// Fallback until the model gets a proper "refill" point + selection: use pos_fuel and the right-rear fender
+	// component (dmgZone_fender_2_2, which contains pos_fuel). As soon as a "refill" memory point exists the
+	// vanilla behaviour is used again.
+
+	override vector GetRefillPointPosWS()
+	{
+		if (!MemoryPointExists("refill") && MemoryPointExists("pos_fuel"))
+			return ModelToWorld(GetMemoryPointPos("pos_fuel"));
+
+		return super.GetRefillPointPosWS();
+	}
+
+	override string GetActionCompNameFuel()
+	{
+		if (MemoryPointExists("refill"))
+			return super.GetActionCompNameFuel();
+
+		if (m_SUGFuelCompName == "")
+		{
+			// selection names in the binarized model may be lower-cased: take the exact spelling the model reports
+			// TODO verify in game: which spelling GetActionComponentNameList returns (SUGTEST fuelComp line)
+			m_SUGFuelCompName = "dmgzone_fender_2_2";
+			TStringArray selections = new TStringArray();
+			GetSelectionList(selections);
+			string lowered;
+			foreach (string selection : selections)
+			{
+				lowered = selection;
+				lowered.ToLower();
+				if (lowered == "dmgzone_fender_2_2")
+				{
+					m_SUGFuelCompName = selection;
+					break;
+				}
+			}
+		}
+
+		return m_SUGFuelCompName;
+	}
+
+	// Vanilla 1.5 m (Transport) / 2.0 m (CarScript coolant) are measured from the memory point to the player's
+	// feet. This model is 1.8x larger: pos_fuel is 1.62 m above ground, so 1.5 m could never be reached.
+	// Scaled by 1.8. (ActionFillBrakes also reads GetActionDistanceFuel as distance to the car origin.)
+	override float GetActionDistanceFuel()
+	{
+		return 2.7;
+	}
+
+	override float GetActionDistanceCoolant()
+	{
+		return 3.6;
+	}
+
+	// [S] creates entities (debug spawn / test mission)
 	override void OnDebugSpawn()
 	{
 		SpawnUniversalParts();
@@ -393,6 +513,7 @@ class SUG_Forester : CarScript
 		inventory.CreateInInventory("SUG_Forester_Wheel");
 	}
 
+	// [S+C] push action
 	override float GetPushForceCoefficientMultiplier()
 	{
 		return 1.5;
