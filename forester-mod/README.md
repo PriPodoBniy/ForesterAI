@@ -12,7 +12,10 @@ Working copy of the owner's model. Original source files stay unchanged in `fore
   - `build_config.py` - generates `config.cpp` (from the vanilla CivilianSedan block), `model.cfg`, rvmats, stringtable
   - `texgen.py` - procedural textures (PNG; convert to PAA with DayZ Tools ImageToPAA)
 - `scripts/run_cycle.ps1` - assets -> config -> AddonBuilder -> DayZDiag test mission (`testmission/`), prints SUGTEST lines + errors
-- `release/@SUG_Forester` + `SUG_Forester_0.2.zip` (signed, key in `keys/`), old prototype in `release/_old_0.1` and `SUG_Forester_Prototype_0.1.zip`
+- `release/@SUG_Forester` + `SUG_Forester_0.2.zip` (**NOT signed**: no .bisign/.bikey in the release; sign with `scripts/sign_release.ps1`
+  before putting it on a server with signature verification), old prototype in `release/_old_0.1` and `SUG_Forester_Prototype_0.1.zip`
+- `scripts/check_mod.py` - static checks (strings, file refs, slots, model.cfg axes vs Memory LOD, crew points, mass LOD, wheel proxies)
+- `docs/WORKSTREAMS.md` - branch map and file ownership for parallel work
 - `server-snippets/` - types.xml / cfgspawnabletypes.xml fragments
 
 ## Build (manual)
