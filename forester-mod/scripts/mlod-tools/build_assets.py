@@ -617,6 +617,29 @@ def gauge_faces(L):
     return {'tacho': big[0][2], 'speedo': big[1][2], 'temp': small[0][2], 'fuel': small[1][2]}
 
 
+def kasa_fit(pl):
+    """Least-squares circle (Kasa) through 2D points -> (centre x, centre y, radius)."""
+    n_ = len(pl)
+    sx = sum(x for x, y in pl); sy = sum(y for x, y in pl)
+    sxx = sum(x * x for x, y in pl); syy = sum(y * y for x, y in pl); sxy = sum(x * y for x, y in pl)
+    sz = sum(x * x + y * y for x, y in pl)
+    sxz = sum(x * (x * x + y * y) for x, y in pl); syz = sum(y * (x * x + y * y) for x, y in pl)
+    A = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n_]]; B = [sxz, syz, sz]
+
+    def det3(m):
+        return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+    D = det3(A)
+    sol = []
+    for k in range(3):
+        M = [row[:] for row in A]
+        for i in range(3):
+            M[i][k] = B[i]
+        sol.append(det3(M) / D)
+    cu, cv = sol[0] / 2, sol[1] / 2
+    return cu, cv, math.sqrt(sol[2] + cu * cu + cv * cv)
+
+
 def gauge_uv(L, fl, cell):
     """Planar UV for one dial face component; returns ((u0, v0, u1, v1) bbox, in-plane radius)."""
     pids = sorted(set(v[0] for fi in fl for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]))
@@ -636,25 +659,7 @@ def gauge_uv(L, fl, cell):
     c0 = [sum(p[i] for p in p3) / len(p3) for i in range(3)]
     pl = [(sum((p[i] - c0[i]) * r[i] for i in range(3)), sum((p[i] - c0[i]) * up[i] for i in range(3))) for p in p3]
     # least-squares circle fit (Kasa) through the rim vertices -> centre and radius from the face's own geometry
-    n_ = len(pl)
-    sx = sum(x for x, y in pl); sy = sum(y for x, y in pl)
-    sxx = sum(x * x for x, y in pl); syy = sum(y * y for x, y in pl); sxy = sum(x * y for x, y in pl)
-    sz = sum(x * x + y * y for x, y in pl)
-    sxz = sum(x * (x * x + y * y) for x, y in pl); syz = sum(y * (x * x + y * y) for x, y in pl)
-    A = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n_]]; B = [sxz, syz, sz]
-
-    def det3(m):
-        return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-                + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
-    D = det3(A)
-    sol = []
-    for k in range(3):
-        M = [row[:] for row in A]
-        for i in range(3):
-            M[i][k] = B[i]
-        sol.append(det3(M) / D)
-    cu, cv = sol[0] / 2, sol[1] / 2
-    rad = math.sqrt(sol[2] + cu * cu + cv * cv)
+    cu, cv, rad = kasa_fit(pl)
     k = GAUGE_R_UV / rad
     idx = {pid: (x, y) for pid, (x, y) in zip(pids, pl)}
     box = [9.0, 9.0, -9.0, -9.0]
@@ -697,14 +702,15 @@ def apply_gauge_uvs(L):
 #            all faces of the LOD) has no other material. This drops exactly 1 face (rear face of the engine-bay box in
 #            front of the firewall, z=-1.345, material from nearest_material); everything else on the interior texture
 #            (dashboard, cluster, light_dashboard, steering wheel, pedals, console, seats, headliner, trunk trim) moves.
-#   needles = cabin faces (not light_dashboard) in front of each dial face (0..15 mm along its normal, inside 0.9 of its
-#            radius): TRANSLATED onto the mirrored dial centre, not mirrored, so their rest angle (down-left, start of
-#            the scale) is kept; a mirrored needle would rest at the END of the scale.
+#   needles = see needle_parts(): TRANSLATED (x only) onto the mirrored dial that holds THEIR role, not mirrored, so their
+#            rest angle (= start of that role's scale) is kept; a mirrored needle would rest at the END of the scale. The
+#            mirrored dials swap roles inside each size class (see rhd_needles), so a needle does NOT go to its own mirror image.
 # Every other face (paint, glass, chassis, proxies) and every other LOD stays as built.
 # Traps handled: mirrored faces get x -> 2c-x on their points, normals mirrored (n.x = -n.x), vertex order reversed
 # (point, normal, u, v move together) and the per-face UVs reversed in EVERY #UVSet# tag; a point (or normal) also used
 # by a face that does not get the same transform is DUPLICATED (selection / #Selected# bytes copied), never moved;
 # face indices do not change, so per-face selection bytes stay valid.
+NEEDLE_FACES = {'tacho': 112, 'speedo': 112, 'temp': 110, 'fuel': 110}   # expected face count of each needle (measured)
 RHD_NEEDLE_MODE = 'translate'      # 'mirror' = literal mirror image (needles would rest at the right end of the scale)
 
 
@@ -727,23 +733,35 @@ def rhd_cabin_faces(L):
     return cab, dropped
 
 
-def rhd_needles(L, cab):
-    """-> {face index: dx} for the needle faces in front of the 4 dial faces (found on the unmirrored LOD)."""
+def needle_parts(L, cab):
+    """-> {dial role: dict(faces, c0, rad, n)} : the pointer (hub + blade) in front of each of the 4 dial faces, found on
+    the UNMIRRORED LOD (roles = LHD positions: tacho/speedo/temp/fuel). Used by both variants (dial selections, see 10c)
+    and by RHD (translation). A needle = ONE whole connected component (points welded at 0.1 mm, because the source
+    mesh has duplicate points) of the cabin faces that are not light_dashboard, lying within the bezel's outer radius
+    (1.06 x face radius) and -6..+12 mm from the face plane (the hub pin reaches 3 mm behind the face, the pointer sits
+    2..4 mm in front). Exactly one per dial, with the expected face count."""
     dash_ = set(mlod.sel_faces(L, 'light_dashboard'))
-    par_ = {}
+    wid_, par_ = {}, []
+
+    def wp(pi):
+        p = L.pts[pi]
+        k = (round(p[0], 4), round(p[1], 4), round(p[2], 4))
+        if k not in wid_:
+            wid_[k] = len(par_); par_.append(len(par_))
+        return wid_[k]
 
     def fnd(a):
-        while par_.setdefault(a, a) != a:
+        while par_[a] != a:
             par_[a] = par_[par_[a]]; a = par_[a]
         return a
     cand = [i for i in cab if i not in dash_]
     for fi in cand:
-        vs = [v[0] for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+        vs = [wp(v[0]) for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
         for v in vs[1:]:
             par_[fnd(v)] = fnd(vs[0])
     comps_ = {}
     for fi in cand:
-        comps_.setdefault(fnd(L.faces[fi]['verts'][0][0]), []).append(fi)
+        comps_.setdefault(fnd(wp(L.faces[fi]['verts'][0][0])), []).append(fi)
     out = {}
     for name, fl in gauge_faces(L).items():
         ps = [L.pts[v[0]][:3] for fi in fl for v in L.faces[fi]['verts'][:3]]
@@ -755,8 +773,6 @@ def rhd_needles(L, cab):
         ln = math.sqrt(sum(x * x for x in n)); n = [x / ln for x in n]
         if n[2] < 0:
             n = [-x for x in n]                            # toward the driver (+Z)
-        # a needle part = a whole connected component lying within the bezel's outer radius (1.06 x face radius) and
-        # -6..+12 mm from the face plane (the hub pin reaches 3 mm behind the face, the pointer sits 2..4 mm in front)
         nd = []
         for cfl in comps_.values():
             ok = True
@@ -771,14 +787,35 @@ def rhd_needles(L, cab):
                 if not ok:
                     break
             if ok:
-                nd += cfl
-        cx = c0[0]
-        assert 60 <= len(nd) <= 200, (name, len(nd))
-        for fi in nd:
+                nd.append(cfl)
+        assert len(nd) == 1 and len(nd[0]) == NEEDLE_FACES[name], (name, [len(c) for c in nd])
+        out[name] = dict(faces=nd[0], c0=c0, rad=rad, n=n)
+    return out
+
+
+def rhd_needles(L, parts):
+    """-> {face index: dx}. RHD: each needle is TRANSLATED (x only) onto the dial that holds ITS role in the mirrored
+    cluster. Roles go by position as the new driver sees them (larger x = left), so the mirrored dials swap roles inside
+    each size class: the dial that was 'speedo' (right big) is now the left big one = 'tacho' and so on. The needle of
+    role R keeps its rest angle (= the scale zero the texture draws for R), so it has to move to the dial of role R, not
+    to the mirror image of its own dial (that would put the temp needle, rest down-left, on the fuel dial, whose zero is
+    down-right). The dial pairs of one size share y and z (checked), so a shift along x is exact."""
+    mir = {nm: 2.0 * RHD_C - p['c0'][0] for nm, p in parts.items()}
+    tgt = {}
+    for big, roles in ((True, ('tacho', 'speedo')), (False, ('temp', 'fuel'))):
+        src = sorted([nm for nm, p in parts.items() if (p['rad'] > 0.05) == big], key=lambda nm: -mir[nm])
+        assert len(src) == 2
+        for role, s_ in zip(roles, src):
+            assert max(abs(parts[role]['c0'][k] - parts[s_]['c0'][k]) for k in (1, 2)) < 2e-4, (role, s_)
+            tgt[role] = mir[s_]                                  # centre x of the mirrored dial that now holds this role
+    out = {}
+    for name, p in parts.items():
+        dx = tgt[name] - p['c0'][0]
+        for fi in p['faces']:
             assert fi not in out
-            out[fi] = 2.0 * (RHD_C - cx)                    # hub: old dial centre -> mirrored dial centre
-        log.append('RHD needle on %s dial (LOD res %s): %d faces, dial centre x %.4f -> %.4f'
-                   % (name, L.res, len(nd), cx, 2.0 * RHD_C - cx))
+            out[fi] = dx
+        log.append('RHD needle %s (LOD res %s): %d faces, dial centre x %.4f -> %.4f (mirror image of the same dial: %.4f)'
+                   % (name, L.res, len(p['faces']), p['c0'][0], tgt[name], mir[name]))
     return out
 
 
@@ -851,10 +888,12 @@ def rhd_transform(L, mirror, shift, c):
     return ndup, nndup
 
 
-if RHD:
-    for _L in (lods[0], lods[1]):
-        _cab, _drop = rhd_cabin_faces(_L)
-        _shift = rhd_needles(_L, _cab) if RHD_NEEDLE_MODE == 'translate' else {}
+NEEDLES = {}                       # LOD res -> needle_parts() of the unmirrored LOD (both variants, used by block 10c)
+for _L in (lods[0], lods[1]):
+    _cab, _drop = rhd_cabin_faces(_L)
+    NEEDLES[_L.res] = needle_parts(_L, _cab)
+    if RHD:
+        _shift = rhd_needles(_L, NEEDLES[_L.res]) if RHD_NEEDLE_MODE == 'translate' else {}
         _mir = [i for i in _cab if i not in _shift]
         _nd, _nnd = rhd_transform(_L, _mir, _shift, RHD_C)
         log.append('RHD cabin (LOD res %s): %d faces mirrored, %d needle faces translated, %d interior faces kept %s, '
@@ -862,6 +901,120 @@ if RHD:
 
 for _L in (lods[0], lods[1]):
     apply_gauge_uvs(_L)
+
+# -------------------------------------------------------------------- 10c. dial needles: selections, memory axes, colour
+# Makes the four needles (already in the model: hub + blade, 110-112 faces each, found by needle_parts() on the unmirrored
+# LOD) animatable by model.cfg (IndicatorRPM / IndicatorSpeed / IndicatorCoolant / IndicatorFuel, sources rpm / speed /
+# coolant / fuel). Runs on the FINAL visual LODs (after the RHD translation, after 10b), in both variants:
+#  1. each needle's faces go into their own selection dial_rpm / dial_speed / dial_temp / dial_fuel in BOTH visual LODs
+#     (points follow the faces; asserted: no needle point is shared with another face, so nothing else is dragged along);
+#  2. Memory LOD: <selection>_axis = two points through the dial centre ON the dial face plane (centre = circle fit through
+#     the face's rim = the texture centre), the second one DIAL_AXIS_LEN (1 cm) along the face normal toward the driver.
+#     Normal and centre are computed from the (RHD: mirrored) dial face geometry, nothing is hard-coded (n ~ (0, .2495, .9684));
+#  3. needle colour: the needles are on the dark interior atlas (invisible on the black dial face), so their faces get a
+#     procedural solid orange texture (see NEEDLE_TEX). Material/rvmat stay forester_interior.rvmat.
+# Rotation sign: the axis points TOWARD the driver, so a positive model.cfg angle turns the needle clockwise as the
+# driver sees it (numeric rotation by +angle about the axis; derivation in docs/reports/model.md "Приборы: стрелки").
+DIAL_SEL = {'tacho': 'dial_rpm', 'speedo': 'dial_speed', 'temp': 'dial_temp', 'fuel': 'dial_fuel'}
+DIAL_AXIS_LEN = 0.01        # m, second axis point = first + normal * this (toward the driver)
+# 'dial' = axis through the dial (texture) centre, as the scales are drawn around it. 'hub' = through the needle's own hub:
+# the big needles' hubs sit 2 mm from the dial centre (no difference), the small ones 16 mm (see the log), so 'hub' keeps
+# the small hubs still and swings only the blade; the drawn scale arcs are centred on the dial, though.
+DIAL_AXIS_AT = 'dial'
+# Procedural face texture: DayZ/Arma accept "#(argb,w,h,mips)color(r,g,b,a,TYPE)" as a face texture in a p3d (this mod's
+# rvmats already use it for every stage texture), so no new .paa and no UV work: all UVs may stay where they are. CO =
+# colour map; (1, 0.45, 0.05) = signal orange, readable on the black dial and on the dark interior.
+NEEDLE_TEX = '#(argb,8,8,3)color(1,0.45,0.05,1,CO)'
+assert RHD_NEEDLE_MODE == 'translate' or not RHD    # model.cfg angles assume the rest angles are kept (needles not mirrored)
+
+
+def dial_frame(L, fl):
+    """Dial face fan -> dict(c = centre on the face plane (circle fit), n = normal toward the driver, r = driver's right
+    in the plane (-X), up = driver's up in the plane, rad). Same basis as gauge_uv."""
+    pids = sorted(set(v[0] for fi in fl for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]))
+    p3 = [L.pts[i][:3] for i in pids]
+    f0 = [L.pts[v[0]][:3] for v in L.faces[fl[0]]['verts'][:3]]
+    a = [f0[1][i] - f0[0][i] for i in range(3)]; b = [f0[2][i] - f0[0][i] for i in range(3)]
+    n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    ln = math.sqrt(sum(x * x for x in n)); n = [x / ln for x in n]
+    if n[2] < 0:
+        n = [-x for x in n]
+    r = [-1.0, 0.0, 0.0]
+    d = sum(r[i] * n[i] for i in range(3)); r = [r[i] - d * n[i] for i in range(3)]
+    ln = math.sqrt(sum(x * x for x in r)); r = [x / ln for x in r]
+    up = [n[1] * r[2] - n[2] * r[1], n[2] * r[0] - n[0] * r[2], n[0] * r[1] - n[1] * r[0]]
+    if up[1] < 0:
+        up = [-x for x in up]
+    m = [sum(p[i] for p in p3) / len(p3) for i in range(3)]
+    pl = [(sum((p[i] - m[i]) * r[i] for i in range(3)), sum((p[i] - m[i]) * up[i] for i in range(3))) for p in p3]
+    cu, cv, rad = kasa_fit(pl)
+    return dict(c=[m[i] + cu * r[i] + cv * up[i] for i in range(3)], n=n, r=r, up=up, rad=rad)
+
+
+def needle_hub(L, fl, fr):
+    """Needle hub = the cylinder ring on the top level of the needle: iterated circle fit (outliers = the blade's root
+    points) through the unique top-level points, in the dial plane. -> (hub centre 3D, hub radius)."""
+    pts = {}
+    for fi in fl:
+        for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]:
+            q = L.pts[v[0]]
+            d = [q[i] - fr['c'][i] for i in range(3)]
+            pts[(round(q[0], 4), round(q[1], 4), round(q[2], 4))] = (sum(d[i] * fr['r'][i] for i in range(3)),
+                                                                   sum(d[i] * fr['up'][i] for i in range(3)),
+                                                                   sum(d[i] * fr['n'][i] for i in range(3)))
+    hm = max(q[2] for q in pts.values())
+    top = [(q[0], q[1]) for q in pts.values() if q[2] > hm - 1e-4]
+    med = lambda v: sorted(v)[len(v) // 2]   # noqa: E731
+    cu, cv = med([q[0] for q in top]), med([q[1] for q in top])      # robust start: the ring dominates the top level
+    R = med([math.hypot(q[0] - cu, q[1] - cv) for q in top])
+    for _ in range(6):
+        sel = [q for q in top if abs(math.hypot(q[0] - cu, q[1] - cv) - R) < 0.2 * R]
+        assert len(sel) >= 20, len(sel)
+        cu, cv, R = kasa_fit(sel)
+    return [fr['c'][i] + cu * fr['r'][i] + cv * fr['up'][i] for i in range(3)], R
+
+
+DIAL = {}                                   # (LOD res, role) -> dial_frame, hub centre
+for _L in (lods[0], lods[1]):
+    _gf = gauge_faces(_L)                   # final LOD: dial roles by position (RHD: for the new driver)
+    _parts = NEEDLES[_L.res]
+    _owner = {}
+    for _role, _sel in DIAL_SEL.items():
+        for _fi in _parts[_role]['faces']:
+            for _v in _L.faces[_fi]['verts'][:_L.faces[_fi]['nv']]:
+                assert _owner.setdefault(_v[0], _role) == _role, ('point shared by two needles', _role)
+    # no needle point may be used by any other face: the selection moves points
+    _needle_faces = set(fi for _r in DIAL_SEL for fi in _parts[_r]['faces'])
+    for _fi, _f in enumerate(_L.faces):
+        if _fi not in _needle_faces:
+            for _v in _f['verts'][:_f['nv']]:
+                assert _v[0] not in _owner, ('needle point %d also used by face %d' % (_v[0], _fi))
+    for _role, _sel in DIAL_SEL.items():
+        _fl = _parts[_role]['faces']
+        assert len(_fl) == NEEDLE_FACES[_role]
+        mlod.new_selection(_L, _sel, faces=_fl)
+        for _fi in _fl:
+            _L.faces[_fi]['tex'] = NEEDLE_TEX
+        _fr = dial_frame(_L, _gf[_role])
+        _hub, _hr = needle_hub(_L, _fl, _fr)
+        _off = math.sqrt(sum((_hub[i] - _fr['c'][i]) ** 2 for i in range(3)))
+        _du = sum((_hub[i] - _fr['c'][i]) * _fr['r'][i] for i in range(3))
+        _dv = sum((_hub[i] - _fr['c'][i]) * _fr['up'][i] for i in range(3))
+        # the needle must sit on the dial of ITS role (RHD: translated onto the role's dial, not onto its own mirror image)
+        assert _off < 0.65 * _fr['rad'], (_role, _off, _fr['rad'])
+        DIAL[(_L.res, _role)] = (_fr, _hub)
+        log.append('needle %s -> selection %s (LOD res %s): %d faces, dial centre (%.4f, %.4f, %.4f) radius %.4f, hub centre '
+                   '%.4f m from the dial centre (right %+.4f, up %+.4f), hub radius %.4f' % (
+                       _role, _sel, _L.res, len(_fl), _fr['c'][0], _fr['c'][1], _fr['c'][2], _fr['rad'], _off, _du, _dv, _hr))
+
+for _role, _sel in DIAL_SEL.items():
+    (_fr, _hub), (_fr2, _hub2) = DIAL[(lods[0].res, _role)], DIAL[(lods[1].res, _role)]
+    assert max(abs(_fr['c'][i] - _fr2['c'][i]) for i in range(3)) < 1e-6    # both visual LODs carry the same dials
+    _p0 = _hub if DIAL_AXIS_AT == 'hub' else _fr['c']
+    _p1 = [_p0[i] + DIAL_AXIS_LEN * _fr['n'][i] for i in range(3)]
+    mp(_sel + '_axis', tuple(_p0), tuple(_p1))
+    log.append('axis %s_axis (Memory LOD): (%.4f, %.4f, %.4f) -> (%.4f, %.4f, %.4f), direction (%.4f, %.4f, %.4f) toward the driver, '
+               'at the %s centre' % ((_sel,) + tuple(_p0) + tuple(_p1) + tuple(_fr['n']) + (DIAL_AXIS_AT,)))
 
 mlod.write(lods, os.path.join(OUT, 'forester_rhd.p3d' if RHD else 'forester.p3d'))
 
