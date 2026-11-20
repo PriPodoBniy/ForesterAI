@@ -23,6 +23,16 @@ BAT = (
     'pause\r\n'
 )
 
+BUILD_BAT = (
+    '@echo off\r\n'
+    'cd /d "%~dp0"\r\n'
+    'echo === 1/2 textures PNG -^> PAA\r\n'
+    'powershell -NoProfile -ExecutionPolicy Bypass -File "forester-mod\\scripts\\convert_textures.ps1"\r\n'
+    'echo === 2/2 build PBOs only (no game)\r\n'
+    'powershell -NoProfile -ExecutionPolicy Bypass -File "forester-mod\\scripts\\run_cycle.ps1" -BuildOnly %*\r\n'
+    'pause\r\n'
+)
+
 INCLUDE_DIRS = ['PBO', 'testmission']
 INCLUDE_FILES = [
     'include.lst', 'TESTING.md',
@@ -50,6 +60,7 @@ def main(out):
         sys.exit('missing: %s' % missing)
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr('RUN_TEST.bat', BAT)
+        z.writestr('BUILD_PBO.bat', BUILD_BAT)
         z.write(os.path.join(MOD, 'TESTING.md'), 'TESTING.md')
         for f in sorted(set(files)):
             z.write(os.path.join(MOD, f), 'forester-mod/' + f.replace(os.sep, '/'))

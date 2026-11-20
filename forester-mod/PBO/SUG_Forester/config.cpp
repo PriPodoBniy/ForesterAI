@@ -613,14 +613,14 @@ class CfgVehicles
 		};
 		hiddenSelectionsTextures[]=
 		{
-			"",
-			"",
-			"",
-			"",
-			"",
-			"",
-			"",
-			"",
+			"#(argb,8,8,3)color(0.85,0.9,0.95,0.4,CA)",
+			"#(argb,8,8,3)color(0.85,0.9,0.95,0.4,CA)",
+			"#(argb,8,8,3)color(0.62,0.03,0.03,0.85,CA)",
+			"#(argb,8,8,3)color(0.62,0.03,0.03,0.85,CA)",
+			"#(argb,8,8,3)color(0.88,0.9,0.9,0.5,CA)",
+			"#(argb,8,8,3)color(0.88,0.9,0.9,0.5,CA)",
+			"#(argb,8,8,3)color(0.62,0.03,0.03,0.85,CA)",
+			"#(argb,8,8,3)color(0.62,0.03,0.03,0.85,CA)",
 			"",
 			"",
 			"",
@@ -637,8 +637,8 @@ class CfgVehicles
 			"SUG_Forester\data\forester_lights.rvmat",
 			"SUG_Forester\data\forester_taillights.rvmat",
 			"SUG_Forester\data\forester_taillights.rvmat",
-			"SUG_Forester\data\forester_taillights.rvmat",
-			"SUG_Forester\data\forester_taillights.rvmat",
+			"SUG_Forester\data\forester_reverse.rvmat",
+			"SUG_Forester\data\forester_reverse.rvmat",
 			"SUG_Forester\data\forester_taillights.rvmat",
 			"SUG_Forester\data\forester_taillights.rvmat",
 			"SUG_Forester\data\forester_dashboard.rvmat",
@@ -657,8 +657,8 @@ class CfgVehicles
 		frontReflectorMatOff="SUG_Forester\data\forester_lights.rvmat";
 		brakeReflectorMatOn="SUG_Forester\data\forester_taillights_e.rvmat";
 		brakeReflectorMatOff="SUG_Forester\data\forester_taillights.rvmat";
-		ReverseReflectorMatOn="SUG_Forester\data\forester_taillights_e.rvmat";
-		ReverseReflectorMatOff="SUG_Forester\data\forester_taillights.rvmat";
+		ReverseReflectorMatOn="SUG_Forester\data\forester_reverse_e.rvmat";
+		ReverseReflectorMatOff="SUG_Forester\data\forester_reverse.rvmat";
 		TailReflectorMatOn="SUG_Forester\data\forester_taillights_e.rvmat";
 		TailReflectorMatOff="SUG_Forester\data\forester_taillights.rvmat";
 		fuelCapacity=60;

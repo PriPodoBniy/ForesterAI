@@ -2,6 +2,7 @@
 
 Usage:
     python texgen.py [out_dir] [--scheme silver_slate] [--paint-size 2048] [--no-previews] [--variants]
+    python texgen.py --paint-only [--paint-gloss low|mid|high]   # just the 5 paint maps; --smdi-only: just forester_paint_smdi (fastest)
 
 out_dir defaults to forester-mod/textures-src.  Writes PNGs named like the final PAA files
 (<name>.png -> convert with ImageToPAA, see scripts/convert_textures.ps1) and, unless --no-previews,
@@ -40,6 +41,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.normpath(os.path.join(HERE, '..', '..'))          # forester-mod
 VEH = os.path.join(MOD, 'PBO', 'SUG_Forester', 'vehicles')
 sys.path.insert(0, HERE)
+import paint_gloss                       # paint gloss presets (shared with build_config.py), see paint_gloss.py
+PAINT_GLOSS = paint_gloss.name_from(sys.argv[1:] if __name__ == '__main__' else ())   # 'mid' default; --paint-gloss low|high, env SUG_PAINT_GLOSS
 
 # =====================================================================================================
 # colours (sRGB 0..255).  Approximations of the factory colours; no photo was sampled.
@@ -364,7 +367,9 @@ def load_scene():
     paint, render, gaps, seals = [], [], [], []
     chassis, interior, glass_t, occl = [], [], [], []
     for name, L, off, faces in objs:
-        real = [fi for fi in faces if L.faces[fi]['tex']]
+        # the headlight reflector bowls (build_assets V2) are chassis-material faces with a procedural colour texture and no UV:
+        # they must not enter any atlas bake (zero-area UV islands) nor the panel-gap edge list (their open rim is no panel gap)
+        real = [fi for fi in faces if L.faces[fi]['tex'] and not (L.faces[fi]['tex'].startswith('#(') and 'forester_chassis' in L.faces[fi]['mat'])]
         icls, dash = {}, set()
         if name == 'body':
             icls = interior_classes(L, [fi for fi in real if 'interior' in L.faces[fi]['mat']])
@@ -617,7 +622,10 @@ def scheme_cols(scheme):
     up, lo = SCHEMES[scheme]
     cu = COLORS[up][1]
     cl = COLORS[lo][1] if lo else cu
-    return cu, cl
+    # visual fix: the factory sRGB values (light silver 176,179,181) clipped to white under the DayZ sun; scale them down
+    # (paint_gloss.ALBEDO) - lamp colours, gaps and seals are painted after this and are not scaled
+    k = paint_gloss.ALBEDO
+    return tuple(c * k for c in cu), tuple(c * k for c in cl)
 
 
 def _paint_layers(G, i):
@@ -669,16 +677,19 @@ def paint_co(G, scheme):
     return img
 
 
+GLOSS = paint_gloss.PRESETS[PAINT_GLOSS]
+
+
 def paint_smdi(G):
-    """R unused (white), G = specular intensity, B = glossiness (specular power multiplier)."""
+    """R unused (white), G = specular intensity, B = glossiness (specular power multiplier); body values = GLOSS preset."""
     N = G.N
-    img = Img(N, N, 3, (255, 200, 190))
+    img = Img(N, N, 3, (255, GLOSS['smdi_g'], GLOSS['smdi_b']))
     _, Sg, Sb = img.p
     for i in range(N * N):
         if not G.mask[i]:
             continue
         lw, gw, sh, sw, lamp = _paint_layers(G, i)
-        s, g = 200.0, 190.0
+        s, g = GLOSS['smdi_g'], GLOSS['smdi_b']                 # paint_gloss preset (was 200 / 190)
         if lamp:
             s, g = TAG_SPEC[TAG_BY_ID[lamp]]
         s *= 1.0 - 0.25 * (1.0 - smooth(0.45, 0.85, G.y[i]))     # dusty sills
@@ -1568,8 +1579,16 @@ def main(argv=None):
     ap.add_argument('--paint-size', type=int, default=2048)
     ap.add_argument('--no-previews', action='store_true')
     ap.add_argument('--gauges-only', action='store_true', help='only write forester_gauges_co.png (+ its preview) and exit')
+    ap.add_argument('--paint-gloss', default=None, choices=sorted(paint_gloss.PRESETS),
+                    help='paint gloss preset for forester_paint_smdi (default %s, env SUG_PAINT_GLOSS); build_config.py must use the same' % paint_gloss.DEFAULT)
+    ap.add_argument('--paint-only', action='store_true', help='bake only the five paint maps (co, nohq, smdi, damage, destruct) + their thumbnails, exit')
+    ap.add_argument('--smdi-only', action='store_true', help='bake only forester_paint_smdi.png (1024 bake, the fastest way to try a gloss preset), exit')
     ap.add_argument('--variants', action='store_true', help='also render a preview of every colour scheme')
     a = ap.parse_args(argv)
+    global GLOSS
+    if a.paint_gloss:
+        GLOSS = paint_gloss.PRESETS[a.paint_gloss]
+    print('paint gloss preset: %s %s, albedo x%.2f' % (a.paint_gloss or PAINT_GLOSS, GLOSS, paint_gloss.ALBEDO))
     out = a.out
     os.makedirs(out, exist_ok=True)
     written = {}
@@ -1579,8 +1598,9 @@ def main(argv=None):
         n = write_png(os.path.join(out, name + '.png'), img)
         print('  %-34s %4dx%-4d %7.1f KB' % (name + '.png', img.w, img.h, n / 1024.0))
 
-    print('instrument dials ...')
-    save('forester_gauges_co', gauges_atlas())
+    if not (a.paint_only or a.smdi_only):
+        print('instrument dials ...')
+        save('forester_gauges_co', gauges_atlas())
     if a.gauges_only:
         if not a.no_previews:
             pv = os.path.join(out, 'previews')
@@ -1592,6 +1612,12 @@ def main(argv=None):
     if S is None:
         sys.exit('forester.p3d not found - the paint is baked from the model')
     print('  paint tris %d, panel-gap segments %d, glass-seal segments %d' % (len(S['paint']), len(S['gaps']), len(S['seals'])))
+    if a.smdi_only:
+        print('baking paint G-buffer %d^2 (smdi only) ...' % (a.paint_size // 2))
+        G2 = bake(S['paint'], a.paint_size // 2, S['gaps'], S['seals'], TAG_IDS)
+        dilate(G2, 8)
+        save('forester_paint_smdi', paint_smdi(G2))
+        return
     # ---- paint
     NP = a.paint_size
     st = {}
@@ -1607,6 +1633,13 @@ def main(argv=None):
     save('forester_paint_smdi', paint_smdi(G2))
     save('forester_paint_damage_co', paint_damage_co(G2, a.scheme))
     save('forester_paint_destruct_co', paint_destruct_co(G2))
+    if a.paint_only:
+        if not a.no_previews:                    # thumbnails of the five paint maps only (no renders)
+            pv = os.path.join(out, 'previews')
+            os.makedirs(pv, exist_ok=True)
+            for name, img in written.items():
+                write_png(os.path.join(pv, name + '.png'), thumb(img, min(512, img.w)))
+        return
     # ---- wheel
     print('baking wheel ...')
     Gt = wheel_gbuf(S, 'forester_tyre', 1024)

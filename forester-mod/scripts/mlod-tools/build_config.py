@@ -29,6 +29,29 @@ if len(sys.argv) > 2 and sys.argv[1] == '--rhd':
     print('RHD model.cfg written (%d bytes)' % len(_mc))
     sys.exit(0)
 
+# ---- lamp lenses (visual fix V2) ---------------------------------------------------------------------------
+# Every lamp lens is TRANSPARENT now (it was an opaque flat plate in the first in-game test; the window glass is the model:
+# forester_glass has ambient alpha .125, diffuse alpha .5, renderFlags noZwrite, and a colour texture that carries alpha).
+# The colour+alpha of a lens exists twice, on purpose: as the rvmat Stage0 colour AND as the hiddenSelectionsTextures entry of
+# its selection. The p3d faces carry the paint atlas (no alpha, lamp colours painted in by texgen), so whichever of the two the
+# engine takes for the diffuse (see docs/reports/textures.md, section 3: Stage0 vs face texture was never confirmed), the lens
+# gets the same colour and the same alpha. Tuning knobs = this table only:
+#   off / on : (r, g, b, a) of the CA colour (Off = lamp dark, On = lit, additionally emissive in the _e rvmat)
+#   amb / dif: ambient / diffuse (rgb, alpha) of the rvmat      spec: specular (rgb) and power
+LAMPS = {
+    'lights':     dict(off=(0.85, 0.9, 0.95, 0.4), on=(1.0, 0.95, 0.8, 0.55), amb=(0.8, 0.8, 0.8, 0.1), dif=(0.7, 0.7, 0.7, 0.3),
+                       emm=(1, 0.95, 0.8, 50), glass=True),                      # headlights: clear lens, warm when lit
+    'taillights': dict(off=(0.62, 0.03, 0.03, 0.85), on=(1.0, 0.12, 0.06, 0.9), amb=(1, 1, 1, 0.3), dif=(1, 1, 1, 0.8),
+                       emm=(1, 0.1, 0.05, 30), glass=False),                     # brake + tail: red, mostly opaque (nothing behind them)
+    'reverse':    dict(off=(0.88, 0.9, 0.9, 0.5), on=(1.0, 1.0, 0.95, 0.7), amb=(0.9, 0.9, 0.9, 0.12), dif=(0.8, 0.8, 0.8, 0.45),
+                       emm=(1, 1, 0.92, 30), glass=True),                        # reverse: clear / white
+}
+
+
+def lamp_tex(name, state='off'):
+    return '#(argb,8,8,3)color(%s,CA)' % ','.join('%g' % v for v in LAMPS[name][state])
+
+
 OUT = sys.argv[1]
 # vanilla Bohemia config (P: drive from DayZ Tools); never commit it. Override with SUG_DZ_WHEELED_CONFIG
 VAN = os.environ.get('SUG_DZ_WHEELED_CONFIG') or r'P:\DZ\vehicles\wheeled\config.cpp'
@@ -285,10 +308,15 @@ veh = re.sub(r'(class damper_1_2\s*\{[^}]*initPhase=)[0-9.]+', r'\g<1>0.4012', v
 
 # light selections and materials ---------------------------------------------------------------------------
 veh = veh.replace('"light_1_1"', '"light_left"').replace('"light_2_1"', '"light_right"')
-HM = ['forester_lights', 'forester_lights', 'forester_taillights', 'forester_taillights', 'forester_taillights', 'forester_taillights',
+HM = ['forester_lights', 'forester_lights', 'forester_taillights', 'forester_taillights', 'forester_reverse', 'forester_reverse',
       'forester_taillights', 'forester_taillights', 'forester_dashboard'] + ['forester_paint'] * 8
+# hiddenSelections order: light_left, light_right, light_brake_1_2, light_brake_2_2, light_reverse_1_2, light_reverse_2_2, light_1_2,
+# light_2_2, light_dashboard, 8 x dmgZone_*: the 8 lamp lenses get their procedural CA colour, the rest stays ''
+HT = [lamp_tex('lights')] * 2 + [lamp_tex('taillights')] * 2 + [lamp_tex('reverse')] * 2 + [lamp_tex('taillights')] * 2 + [''] * 9
+assert len(HT) == len(HM) == 17
 mats = ',\n\t\t\t'.join('"SUG_Forester\\\\data\\\\%s.rvmat"' % m for m in HM).replace('\\\\', '\\')
-veh = re.sub(r'hiddenSelectionsTextures\[\]=\s*\{[^}]*\};', 'hiddenSelectionsTextures[]=\n\t\t{\n\t\t\t' + ',\n\t\t\t'.join(['""'] * 17) + '\n\t\t};', veh, count=1)
+_tex_block = 'hiddenSelectionsTextures[]=\n\t\t{\n\t\t\t' + ',\n\t\t\t'.join('"%s"' % t for t in HT) + '\n\t\t};'
+veh = re.sub(r'hiddenSelectionsTextures\[\]=\s*\{[^}]*\};', lambda m: _tex_block, veh, count=1)
 _mat_block = 'hiddenSelectionsMaterials[]=\n\t\t{\n\t\t\t' + mats + '\n\t\t};'
 veh = re.sub(r'hiddenSelectionsMaterials\[\]=\s*\{[^}]*\};', lambda m: _mat_block, veh, count=1)
 veh = veh.replace('fuelCapacity=55;', 'fuelCapacity=60;').replace('fuelConsumption=13;', 'fuelConsumption=12;')
@@ -318,6 +346,10 @@ if 'descriptionShort=' not in final['SUG_Forester_Wheel_Ruined']:
                                                 r'\1\n\2descriptionShort="$STR_SUG_Forester_Wheel_Ruined1";',
                                                 final['SUG_Forester_Wheel_Ruined'], count=1)
 veh = veh.replace('frontReflectorMatOff="SUG_Forester\\data\\forester_paint.rvmat"', 'frontReflectorMatOff="SUG_Forester\\data\\forester_lights.rvmat"')
+for _st in ('On', 'Off'):      # reverse lamps: own (clear / white) materials, not the red tail-light ones
+    _o = 'ReverseReflectorMat%s="SUG_Forester\\data\\forester_taillights%s.rvmat"' % (_st, '_e' if _st == 'On' else '')
+    assert veh.count(_o) == 1, _o
+    veh = veh.replace(_o, 'ReverseReflectorMat%s="SUG_Forester\\data\\forester_reverse%s.rvmat"' % (_st, '_e' if _st == 'On' else ''))
 final['SUG_Forester'] = veh
 
 # ---- stringtable --------------------------------------------------------------------------------------
@@ -536,6 +568,12 @@ open(os.path.join(OUT, 'config.cpp'), 'w', encoding='utf-8').write(cfg)
 print('config.cpp written (%d bytes)' % len(cfg))
 
 # ---- rvmats --------------------------------------------------------------------------------------------
+# paint gloss preset (visual fix): specular / power of the three paint rvmats come from paint_gloss.py, the same table texgen.py uses
+# for forester_paint_smdi.png. python build_config.py <dir> --paint-gloss low|mid|high  (or env SUG_PAINT_GLOSS), default mid.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paint_gloss
+PG = paint_gloss.PRESETS[paint_gloss.name_from(sys.argv[2:])]
+PG_DMG, PG_DES = paint_gloss.damaged(PG)
 D = os.path.join(OUT, 'data')
 os.makedirs(D, exist_ok=True)
 UVT = '\tclass uvTransform\n\t{\n\t\taside[]={1,0,0};\n\t\tup[]={0,1,0};\n\t\tdir[]={0,0,1};\n\t\tpos[]={0,0,0};\n\t};\n'
@@ -566,9 +604,9 @@ def rvmat(name, nohq, smdi, as_=None, col=None, spec=(0.35, 0.35, 0.35, 1), powe
 
 
 W = 'SUG_Forester\\data\\'
-rvmat('forester_paint', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', spec=(0.55, 0.55, 0.6, 1), power=240)
-rvmat('forester_paint_damage', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', col=W + 'forester_paint_damage_co.paa', spec=(0.3, 0.3, 0.3, 1), power=120)
-rvmat('forester_paint_destruct', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', col=W + 'forester_paint_destruct_co.paa', spec=(0.1, 0.1, 0.1, 1), power=40)
+rvmat('forester_paint', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', spec=PG['spec'] + (1,), power=PG['power'])   # was 0.55,0.55,0.6 / 240
+rvmat('forester_paint_damage', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', col=W + 'forester_paint_damage_co.paa', spec=PG_DMG['spec'] + (1,), power=PG_DMG['power'])   # was 0.3 / 120
+rvmat('forester_paint_destruct', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', col=W + 'forester_paint_destruct_co.paa', spec=PG_DES['spec'] + (1,), power=PG_DES['power'])   # was 0.1 / 40
 rvmat('forester_chassis', W + 'forester_chassis_nohq.paa', W + 'forester_chassis_smdi.paa', spec=(0.2, 0.2, 0.2, 1), power=60)
 rvmat('forester_chassis_damage', W + 'forester_chassis_nohq.paa', W + 'forester_chassis_smdi.paa', spec=(0.15, 0.15, 0.15, 1), power=40)
 rvmat('forester_chassis_destruct', W + 'forester_chassis_nohq.paa', W + 'forester_chassis_smdi.paa', col=W + 'forester_chassis_destruct_co.paa', spec=(0.05, 0.05, 0.05, 1), power=20)
@@ -584,11 +622,15 @@ for nm, co in [('forester_glass', None), ('forester_glass_damage', None), ('fore
           col=(W + 'forester_glass_ca.paa' if nm != 'forester_glass_destruct' else W + 'forester_glass_destruct_ca.paa'))
 rvmat('forester_tyre', W + 'forester_tyre_nohq.paa', W + 'forester_tyre_smdi.paa', spec=(0.1, 0.1, 0.1, 1), power=20)
 rvmat('forester_rim', W + 'forester_rim_nohq.paa', W + 'forester_rim_smdi.paa', spec=(0.6, 0.65, 0.7, 1), power=120)
-# light materials (solid colours, no UV dependence)
-rvmat('forester_lights', None, None, col='#(argb,8,8,3)color(0.85,0.88,0.9,0.3,CA)', spec=(0.5, 0.5, 0.5, 1), power=500)
-rvmat('forester_lights_e', None, None, col='#(argb,8,8,3)color(1,0.95,0.8,1,CA)', emm=(1, 0.95, 0.8, 50), spec=(0.1, 0.1, 0.1, 0.1), power=80)
-rvmat('forester_taillights', None, None, col='#(argb,8,8,3)color(0.35,0.03,0.03,1,CA)', spec=(0.3, 0.3, 0.3, 1), power=200)
-rvmat('forester_taillights_e', None, None, col='#(argb,8,8,3)color(1,0.1,0.05,1,CA)', emm=(1, 0.1, 0.05, 30), spec=(0.1, 0.1, 0.1, 0.1), power=80)
+# lamp lens materials (visual fix V2): transparent like the window glass, solid colours, no UV dependence; table LAMPS at the top
+for _nm, _d in LAMPS.items():
+    for _on in (False, True):
+        if _d['glass']:
+            _kw = dict(spec=(0.1, 0.1, 0.1, 0.1), power=80) if _on else dict(spec=(0.17, 0.17, 0.17, 1), power=2000, fres=(2.86, 0.1))
+        else:
+            _kw = dict(spec=(0.1, 0.1, 0.1, 0.1), power=80) if _on else dict(spec=(0.3, 0.3, 0.3, 1), power=200)
+        rvmat('forester_%s%s' % (_nm, '_e' if _on else ''), None, None, col=lamp_tex(_nm, 'on' if _on else 'off'), amb=_d['amb'], dif=_d['dif'],
+              emm=_d['emm'] if _on else (0, 0, 0, 1), extra=glass_extra, **_kw)
 
 # ---- model.cfg -----------------------------------------------------------------------------------------
 SECTIONS = ['light_left', 'light_right', 'light_brake_1_2', 'light_brake_2_2', 'light_reverse_1_2', 'light_reverse_2_2', 'light_1_2',

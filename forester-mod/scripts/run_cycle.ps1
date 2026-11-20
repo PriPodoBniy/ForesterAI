@@ -25,6 +25,7 @@ param(
     [switch]$SkipSounds,
     [switch]$SkipRHD,
     [switch]$NoBuild,
+    [switch]$BuildOnly,
     [int]$MaxSeconds = 420,
     [string]$DayZ = '',
     [string]$DayZTools = '',
@@ -116,7 +117,7 @@ $ab   = if ($DayZTools) { [IO.Path]::Combine($DayZTools, 'Bin\AddonBuilder\Addon
 "DayZ Tools : $DayZTools"
 "AddonBuild : $ab  exists=$([bool]($ab -and (Test-Path $ab)))"
 "Python     : $Python"
-if (-not ($diag -and (Test-Path $diag))) { "ERROR: DayZDiag_x64.exe not found. Pass -DayZ '<path to DayZ folder>'."; Stop-Transcript | Out-Null; return }
+if (-not $BuildOnly -and -not ($diag -and (Test-Path $diag))) { "ERROR: DayZDiag_x64.exe not found. Pass -DayZ '<path to DayZ folder>'."; Stop-Transcript | Out-Null; return }
 
 if (-not $NoBuild) {
     if (-not ($ab -and (Test-Path $ab))) { "ERROR: AddonBuilder not found. Install DayZ Tools (Steam) or pass -DayZTools, or use -NoBuild with ready PBOs."; Stop-Transcript | Out-Null; return }
@@ -227,6 +228,20 @@ if (-not $SkipRHD -and (Get-ChildItem $addonsRhd -Filter *.pbo -ErrorAction Sile
     }
 }
 "mods       : $modArg"
+
+# ---- -BuildOnly: stop here, pack the ready mod folders (PBOs + mod.cpp) into one zip, do not start the game ----------
+if ($BuildOnly) {
+    $pboZip = Join-Path $mod "SUG_Forester_PBO_$stamp.zip"
+    $parts = @($testMod)
+    if (Get-ChildItem $addonsRhd -Filter *.pbo -ErrorAction SilentlyContinue) { $parts += $testModRhd }
+    Compress-Archive -Path $parts -DestinationPath $pboZip -Force
+    Stop-Transcript | Out-Null
+    ""
+    "PBO READY: $pboZip"
+    "  inside: @SUG_Forester\Addons (SUG_Forester.pbo, SUG_Forester_Sounds.pbo)" + $(if ($parts.Count -gt 1) { ", @SUG_Forester_RHD\Addons (SUG_Forester_RHD.pbo)" } else { "" })
+    "  NOT signed: sign with forester-mod\scripts\sign_release.ps1 (or DSSignFile) before a server with signature checks."
+    return
+}
 
 # ---- 5. DayZDiag test mission (spawns the cars itself, prints SUGTEST lines, exits) ---------------------------
 Get-Process -Name DayZDiag_x64 -ErrorAction SilentlyContinue | Stop-Process -Force

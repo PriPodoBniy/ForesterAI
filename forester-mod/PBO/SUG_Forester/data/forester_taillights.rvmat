@@ -1,14 +1,18 @@
-ambient[]={1,1,1,1};
-diffuse[]={1,1,1,1};
+ambient[]={1,1,1,0.3};
+diffuse[]={1,1,1,0.8};
 forcedDiffuse[]={0,0,0,0};
 emmisive[]={0,0,0,1};
 specular[]={0.3,0.3,0.3,1};
 specularPower=200;
 PixelShaderID="Super";
 VertexShaderID="Super";
+renderFlags[]=
+{
+	"noZwrite"
+};
 class Stage0
 {
-	texture="#(argb,8,8,3)color(0.35,0.03,0.03,1,CA)";
+	texture="#(argb,8,8,3)color(0.62,0.03,0.03,0.85,CA)";
 	uvSource="tex";
 	class uvTransform
 	{
