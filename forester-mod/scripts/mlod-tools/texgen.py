@@ -17,9 +17,12 @@ black rubber seals around the glass, lamp colours on the light selections).
 => re-run this script whenever the model workstream changes paint UVs or geometry.
 The tyre/rim textures are baked the same way from forester_wheel.p3d.
 
-Chassis / glass / interior faces have ALL their UVs at (0,1) in UV set 0 (their real UVs sit
-in UV sets 1..4 of the source model), so the engine samples a single texel there: those
-textures are generated as (almost) flat colours until the model gets proper set-0 UVs.
+Chassis / glass / interior faces now have real UV set 0 in the model (model workstream, second pass),
+so they are baked by position/normal exactly like the paint:
+  chassis  (1024): the exhaust system (the only geometry on the Chassis material): pipe, muffler, tail pipe
+  interior (2048 colour, 1024 normal/smdi/ambient shadow): seats, dashboard, steering wheel, carpet, headliner
+  glass    (1024): tint + black frit band along the edges of every window (door glass included)
+See docs/reports/textures.md for the heuristics.
 
 Python 3 stdlib only (no numpy / PIL) so it runs with any python, incl. Blender's.
 Runtime ~2 minutes for the textures, ~5 with previews (pure python rasterisation).
@@ -294,6 +297,49 @@ def _is_grille(P):
 ITEMS = ['door_1_1', 'door_2_1', 'door_1_2', 'door_2_2', 'hood', 'trunk']
 
 
+def interior_classes(L, faces):
+    """Classify the interior mesh by welded connected components (bounding boxes, model units):
+         seat    : tall component (y range >= 1.2, top < 2.0) ~1 m deep, 0.6..3 m wide (front seats, rear bench)
+                   or a headrest (y 1.9..2.3, 150..250 faces)
+         steer   : steering wheel + column (0.6..0.9 wide, < 0.45 deep, > 0.5 tall, above y 1.1)
+       -> {face index: 'seat' | 'steer'}; faces of every other component are left to the per-texel rules."""
+    par = {}
+
+    def find(a):
+        while par.setdefault(a, a) != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+    key = {}
+    for fi in faces:
+        f = L.faces[fi]
+        ks = [tuple(round(c, 3) for c in L.pts[v[0]][:3]) for v in f['verts'][:f['nv']]]
+        key[fi] = ks[0]
+        r = find(ks[0])
+        for k in ks[1:]:
+            par[find(k)] = r
+    comp = {}
+    for fi in faces:
+        comp.setdefault(find(key[fi]), []).append(fi)
+    out = {}
+    for l in comp.values():
+        pts = [L.pts[v[0]] for fi in l for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+        lo = [min(p[k] for p in pts) for k in range(3)]
+        hi = [max(p[k] for p in pts) for k in range(3)]
+        w = [hi[k] - lo[k] for k in range(3)]
+        cls = None
+        if 0.6 < w[0] < 3.0 and 0.8 < w[2] < 1.2 and w[1] >= 1.2 and hi[1] < 2.0:
+            cls = 'seat'
+        elif 1.9 < lo[1] and hi[1] < 2.3 and 150 <= len(l) <= 250 and w[0] > 0.3:
+            cls = 'seat'
+        elif 0.6 < w[0] < 0.9 and w[2] < 0.45 and w[1] > 0.5 and lo[1] > 1.1 and len(l) > 500:
+            cls = 'steer'
+        if cls:
+            for fi in l:
+                out[fi] = cls
+    return out
+
+
 def load_scene():
     """Returns dict with paint tris, all tris for preview render, gap + seal segments, wheel data."""
     import mlod
@@ -316,8 +362,13 @@ def load_scene():
         L = mlod.parse(p)[0]
         objs.append((k, L, po[0], list(range(len(L.faces)))))
     paint, render, gaps, seals = [], [], [], []
+    chassis, interior, glass_t, occl = [], [], [], []
     for name, L, off, faces in objs:
         real = [fi for fi in faces if L.faces[fi]['tex']]
+        icls, dash = {}, set()
+        if name == 'body':
+            icls = interior_classes(L, [fi for fi in real if 'interior' in L.faces[fi]['mat']])
+            dash = set(mlod.sel_faces(L, 'light_dashboard'))
         gaps += _boundary_segments(L, real, off)
         glass = [fi for fi in real if 'glass' in L.faces[fi]['mat']]
         seals += _boundary_segments(L, glass, off)
@@ -325,6 +376,9 @@ def load_scene():
             f = L.faces[fi]
             mat = f['mat'].split('\\')[-1].replace('.rvmat', '')
             tag = zones.get(fi) if name == 'body' else None
+            itag = None
+            if mat == 'forester_interior':
+                itag = 'cluster' if fi in dash else icls.get(fi)
             for uv, P, n in _face_tris(L, f, off):
                 if tag in ('light_left', 'light_right') and (n[2] > -0.4 or (P[0][1] + P[1][1] + P[2][1]) / 3.0 < 1.15):
                     tag = None          # the zone box also catches bumper top + bezel: lens = forward faces above y 1.15
@@ -334,6 +388,16 @@ def load_scene():
                 render.append((mat, t))
                 if mat == 'forester_paint':
                     paint.append(t)
+                elif mat == 'forester_chassis':
+                    chassis.append(t)
+                elif mat == 'forester_interior':
+                    t.tag = itag
+                    interior.append(t)
+                    occl.append(t)
+                elif mat == 'forester_glass':
+                    glass_t.append(t)
+                if name.startswith('door') and mat in ('forester_paint', 'forester_glass'):
+                    occl.append(t)         # door skins close the cabin sides for the ambient-shadow rays
     # wheels
     wheel = None
     wp = os.path.join(VEH, 'forester_wheel.p3d')
@@ -355,7 +419,8 @@ def load_scene():
                 P = tuple(((-p[0] if flip else p[0]) + ox, p[1] + oy, (-p[2] if flip else p[2]) + oz) for p in t.P)
                 n = (-t.N[0], t.N[1], -t.N[2]) if flip else t.N
                 render.append((mat, Tri(t.uv, P, n, 'wheel', None)))
-    return dict(paint=paint, render=render, gaps=gaps, seals=seals, wheel=wheel)
+    return dict(paint=paint, render=render, gaps=gaps, seals=seals, wheel=wheel,
+                chassis=chassis, interior=interior, glass=glass_t, occluders=occl)
 
 
 # =====================================================================================================
@@ -418,7 +483,7 @@ class GBuf:
         self.mask = bytearray(n)       # 0 empty, 1 rasterised, 2 dilated
 
 
-def bake(tris, N, gaps=None, seals=None, tagmap=None, stats=None):
+def bake(tris, N, gaps=None, seals=None, tagmap=None, stats=None, seal_reach=SEAL_R * 2):
     """Rasterise tris into an N x N G-buffer (pixel centres, v down = row)."""
     G = GBuf(N)
     gg = SegGrid(gaps, 0.06) if gaps else None
@@ -446,7 +511,7 @@ def bake(tris, N, gaps=None, seals=None, tagmap=None, stats=None):
             continue
         inv = 1.0 / A
         gs = gg.near(t.P, GR) if gg else []
-        ss = sg.near(t.P, SEAL_R * 2) if sg else []
+        ss = sg.near(t.P, seal_reach) if sg else []
         tg = float(tagmap.get(t.tag, 0))
         nx, ny, nz = t.N
         ob = oid[t.obj]
@@ -566,6 +631,14 @@ def _paint_layers(G, i):
     return lw, gw, sh, sw, int(G.tag[i] + 0.5)
 
 
+UNDERBODY_COL = (38, 37, 39)
+
+
+def _underbody(G, i):
+    """0..1: paint-atlas faces that look down (normal y < -0.55) and sit low (below y 0.9) = underbody, arches."""
+    return smooth(0.55, 0.85, -G.ny[i]) * (1.0 - smooth(0.80, 0.95, G.y[i]))
+
+
 def paint_co(G, scheme):
     N = G.N
     cu, cl = scheme_cols(scheme)
@@ -584,6 +657,10 @@ def paint_co(G, scheme):
         k = 1.0 - 0.10 * (1.0 - smooth(0.45, 0.85, y)) - 0.08 * max(0.0, -G.ny[i])
         k *= 1.0 - sh
         c = (c[0] * k, c[1] * k, c[2] * k)
+        ub = _underbody(G, i)
+        if ub > 0.0:                                     # underbody / arches: dark undercoat, grimier with noise
+            n = fbm3(G.x[i] * 6.0, G.y[i] * 6.0, G.z[i] * 6.0, 113, 2)
+            c = lerp3(c, _scale(UNDERBODY_COL, 0.75 + 0.5 * n), 0.85 * ub)
         if sw > 0.0:
             c = lerp3(c, SEAL_COL, sw)
         if gw > 0.0:
@@ -605,6 +682,9 @@ def paint_smdi(G):
         if lamp:
             s, g = TAG_SPEC[TAG_BY_ID[lamp]]
         s *= 1.0 - 0.25 * (1.0 - smooth(0.45, 0.85, G.y[i]))     # dusty sills
+        ub = _underbody(G, i)
+        s *= 1.0 - 0.5 * ub                                       # matt undercoat
+        g *= 1.0 - 0.5 * ub
         rub = max(gw, sw)
         s = s + (35.0 - s) * rub
         g = g + (50.0 - g) * rub
@@ -780,74 +860,340 @@ def rim_textures(G):
 
 
 # =====================================================================================================
-# chassis / interior / glass: UV set 0 is degenerate (all (0,1)) -> effectively one texel is used.
-# A mild pattern is generated (useful once the model gets real UVs) but the texels around the
-# corners (u=0,v=1 wraps to all four corners) are pinned to the intended average colour.
+# chassis (exhaust), interior and glass: baked by position/normal from the real UV set 0
 # =====================================================================================================
-def pin_corners(img, col, r=3):
-    w, h = img.w, img.h
-    for y in list(range(r)) + list(range(h - r, h)):
-        for x in list(range(r)) + list(range(w - r, w)):
-            img.set(y * w + x, col)
+def _clamp01(v):
+    return 0.0 if v < 0.0 else (1.0 if v > 1.0 else v)
 
 
-def noise_tex(size, col, var, scale, seed, alpha=None):
-    img = Img(size, size, 4 if alpha is not None else 3)
-    for y in range(size):
-        for x in range(size):
-            n = (fbm2(x / size * scale, y / size * scale, seed, 3) - 0.5) * var
-            i = y * size + x
-            img.p[0][i] = col[0] + n; img.p[1][i] = col[1] + n; img.p[2][i] = col[2] + n
-            if alpha is not None:
-                img.p[3][i] = alpha
+def _scale(c, k):
+    return (c[0] * k, c[1] * k, c[2] * k)
+
+
+# ---- chassis = exhaust system (pipe z 1.5..2.95, muffler 2.95..3.65, tail pipe 3.65..4.1) -------------
+EXH_MUFFLER = (2.95, 3.65)
+EXH_SEAMS = (2.97, 3.63)
+GROUND_Y = 0.30            # lowest point of the exhaust: darkest grime here
+EXH_TOP_Y = 0.60
+
+
+def _exhaust_point(G, i):
+    """-> (base colour, rust weight, soot weight, seam weight, grime factor)"""
+    x, y, z = G.x[i], G.y[i], G.z[i]
+    if EXH_MUFFLER[0] <= z <= EXH_MUFFLER[1]:
+        base = (126, 122, 116)                     # aluminised steel
+    elif z > EXH_MUFFLER[1]:
+        base = (78, 70, 64)                        # tail pipe: oxidised, darker
+    else:
+        base = (86, 78, 70)                        # pipe
+    low = 1.0 - smooth(GROUND_Y, EXH_TOP_Y, y)     # 1 at the bottom of the pipe, 0 at the top
+    r = fbm3(x * 7.0, y * 7.0, z * 7.0, 67, 3) + 0.30 * low + 0.12 * smooth(1.5, 3.0, z)
+    rust = smooth(0.62, 0.80, r)
+    soot = smooth(3.80, 4.10, z)
+    seam = max(1.0 - smooth(0.004, 0.012, abs(z - EXH_SEAMS[0])), 1.0 - smooth(0.004, 0.012, abs(z - EXH_SEAMS[1])))
+    grime = 1.0 - 0.38 * low
+    return base, rust, soot, seam, grime
+
+
+def chassis_textures(G, burnt=False):
+    """-> (colour, normal map, smdi, height) of the exhaust. burnt = _destruct_co."""
+    N = G.N
+    co = Img(N, N, 3, (60, 56, 52))
+    smdi = Img(N, N, 3, (255, 70, 60))
+    H = array('f', [0.0]) * (N * N)
+    R, Gc, Bc = co.p
+    for i in range(N * N):
+        if not G.mask[i]:
+            continue
+        x, y, z = G.x[i], G.y[i], G.z[i]
+        base, rust, soot, seam, grime = _exhaust_point(G, i)
+        n = fbm3(x * 15.0, y * 15.0, z * 15.0, 61, 2)
+        c = lerp3(base, (108, 58, 32), rust * 0.85)
+        heat = smooth(0.35, 0.8, fbm3(x * 5.0, y * 5.0, z * 5.0, 71, 2)) * (1.0 - rust)
+        if EXH_MUFFLER[0] - 0.4 < z < EXH_MUFFLER[0] + 0.15:
+            c = lerp3(c, (112, 98, 84), heat * 0.35)          # straw heat tint near the muffler inlet
+        c = lerp3(c, (16, 15, 14), soot * 0.9)
+        c = lerp3(c, (30, 28, 26), seam * 0.7)
+        if burnt:
+            c = lerp3(_scale(c, 0.5), (52, 38, 30), 0.55)
+            c = lerp3(c, (22, 20, 19), smooth(0.45, 0.75, n) * 0.5)
+        k = (0.90 + 0.20 * n) * grime
+        R[i], Gc[i], Bc[i] = c[0] * k, c[1] * k, c[2] * k
+        H[i] = -0.9 * seam + 0.35 * (n - 0.5) + 0.5 * rust * (fbm3(x * 40.0, y * 40.0, z * 40.0, 73, 1) - 0.5)
+        s = 130.0 - 85.0 * rust - 70.0 * soot - 40.0 * seam
+        g = 95.0 - 55.0 * rust - 45.0 * soot
+        if burnt:
+            s *= 0.4
+            g *= 0.5
+        smdi.p[1][i] = max(10.0, s)
+        smdi.p[2][i] = max(10.0, g)
+    return co, height_to_nohq(H, N, G.mask, 1.2), smdi
+
+
+# ---- interior ----------------------------------------------------------------------------------------
+INT_TAGS = {'seat': 1, 'steer': 2, 'cluster': 3}
+INT_COL = {
+    'seat': (66, 68, 74),            # charcoal fabric
+    'seat_back': (44, 44, 46),       # hard plastic back of the seat backs
+    'plastic': (60, 60, 63),         # pillars, door-card areas, trim
+    'dashtop': (30, 30, 32),         # dashboard top (darkest, sun-faded slightly lighter)
+    'dash': (46, 46, 49),            # dashboard front / centre stack
+    'carpet': (38, 38, 40),
+    'headliner': (146, 144, 138),    # light grey roof lining
+    'steer': (22, 22, 24),           # leather
+    'cluster': (14, 14, 16),         # instrument cluster
+}
+# (specular, glossiness) for the smdi
+INT_SPEC = {'seat': (14, 25), 'seat_back': (45, 60), 'plastic': (45, 60), 'dashtop': (50, 55), 'dash': (55, 65),
+            'carpet': (10, 20), 'headliner': (8, 15), 'steer': (70, 95), 'cluster': (120, 200)}
+
+
+def int_class(G, i):
+    """Surface class of an interior texel from the component tag, position and normal (see docs/reports/textures.md)."""
+    tg = int(G.tag[i] + 0.5)
+    y, z, ny, nz = G.y[i], G.z[i], G.ny[i], G.nz[i]
+    if tg == INT_TAGS['cluster']:
+        return 'cluster'
+    if tg == INT_TAGS['steer']:
+        return 'steer'
+    if tg == INT_TAGS['seat']:
+        return 'seat_back' if (nz > 0.55 and y > 1.1) else 'seat'      # rear of the seat back = plastic panel
+    if y > 2.0 and ny < -0.5:
+        return 'headliner'
+    if ny > 0.6 and y < 1.0:
+        return 'carpet'
+    if z < -0.55 and y > 1.05:
+        return 'dashtop' if ny > 0.3 else 'dash'
+    return 'plastic'
+
+
+def _tangent_uv(G, i):
+    """Two surface coordinates (model units) chosen by the dominant normal axis - for weave patterns."""
+    ax, ay, az = abs(G.nx[i]), abs(G.ny[i]), abs(G.nz[i])
+    if ay >= ax and ay >= az:
+        return G.x[i], G.z[i]
+    if ax >= az:
+        return G.z[i], G.y[i]
+    return G.x[i], G.y[i]
+
+
+def _weave(a, b, pitch):
+    k = 2.0 * math.pi / pitch
+    return math.sin(a * k) * math.sin(b * k)          # -1..1
+
+
+def interior_co(G):
+    N = G.N
+    img = Img(N, N, 3, INT_COL['plastic'])
+    R, Gc, Bc = img.p
+    for i in range(N * N):
+        if not G.mask[i]:
+            continue
+        x, y, z = G.x[i], G.y[i], G.z[i]
+        cls = int_class(G, i)
+        c = INT_COL[cls]
+        m = fbm3(x * 5.0, y * 5.0, z * 5.0, 81, 2) - 0.5              # slow mottling / wear
+        k = 1.0 + 0.16 * m
+        if cls == 'seat':
+            a, b = _tangent_uv(G, i)
+            k *= 1.0 + 0.045 * _weave(a, b, 0.02)
+            if abs(G.nx[i]) > 0.5:
+                k *= 0.84                                            # bolsters darker than the insert
+            else:
+                k *= 1.0 + 0.05 * math.sin(x * 90.0)                 # fine ribs on the insert
+        elif cls == 'carpet':
+            k *= 0.92 + 0.16 * _h(int(x * 220), int(y * 220), int(z * 220), 85)
+        elif cls == 'headliner':
+            k *= 0.96 + 0.08 * _h(int(x * 260), int(y * 260), int(z * 260), 87)
+        elif cls == 'dashtop':
+            k *= 1.0 + 0.30 * smooth(0.6, 1.0, G.ny[i])               # sun-faded where it faces up
+        elif cls == 'steer':
+            k *= 0.9 + 0.2 * fbm3(x * 70.0, y * 70.0, z * 70.0, 89, 1)
+        elif cls == 'plastic' or cls == 'seat_back' or cls == 'dash':
+            k *= 0.94 + 0.12 * fbm3(x * 45.0, y * 45.0, z * 45.0, 83, 1)   # moulded grain
+        if cls not in ('cluster', 'headliner'):
+            k *= 0.82 + 0.18 * smooth(0.63, 1.10, y)                  # grime / shade in the footwells and low areas
+        R[i], Gc[i], Bc[i] = c[0] * k, c[1] * k, c[2] * k
     return img
 
 
-def weave_tex(size, col):
-    """cloth: fine weave + slight mottling"""
-    img = Img(size, size, 3)
-    for y in range(size):
-        for x in range(size):
-            w = 0.5 + 0.5 * math.sin(x * math.pi / 2) * math.sin(y * math.pi / 2)
-            n = fbm2(x / size * 6, y / size * 6, 5, 2) - 0.5
-            k = 1.0 + 0.10 * (w - 0.5) + 0.10 * n
-            img.set(y * size + x, (col[0] * k, col[1] * k, col[2] * k))
+def interior_nohq_smdi(G):
+    N = G.N
+    H = array('f', [0.0]) * (N * N)
+    smdi = Img(N, N, 3, (255, 30, 45))
+    for i in range(N * N):
+        if not G.mask[i]:
+            continue
+        x, y, z = G.x[i], G.y[i], G.z[i]
+        cls = int_class(G, i)
+        if cls == 'seat':
+            a, b = _tangent_uv(G, i)
+            H[i] = 0.5 * _weave(a, b, 0.04)
+        elif cls == 'carpet':
+            H[i] = 0.5 * fbm3(x * 60.0, y * 60.0, z * 60.0, 91, 2) - 0.25
+        elif cls == 'steer':
+            H[i] = 0.6 * fbm3(x * 30.0, y * 30.0, z * 30.0, 93, 2) - 0.3
+        elif cls == 'cluster':
+            H[i] = 0.0
+        else:
+            H[i] = 0.4 * fbm3(x * 28.0, y * 28.0, z * 28.0, 95, 2) - 0.2
+        s, g = INT_SPEC[cls]
+        smdi.p[1][i] = s
+        smdi.p[2][i] = g
+    return height_to_nohq(H, N, G.mask, 0.5), smdi
+
+
+# ---- ambient shadow: voxel ray marching -------------------------------------------------------------
+AO_CELL = 0.06
+AO_STEPS = (0.10, 0.20, 0.35, 0.55)
+AO_WEIGHTS = (1.0, 0.75, 0.5, 0.3)
+
+
+def voxelise(tris, cell=AO_CELL):
+    occ = set()
+    fl = math.floor
+    for t in tris:
+        P0, P1, P2 = t.P
+        L = max(math.dist(P0, P1), math.dist(P1, P2), math.dist(P0, P2))
+        n = max(1, int(L / (cell * 0.6)) + 1)
+        for a in range(n + 1):
+            for b in range(n + 1 - a):
+                u, v = a / n, b / n
+                w = 1.0 - u - v
+                occ.add((fl((w * P0[0] + u * P1[0] + v * P2[0]) / cell),
+                         fl((w * P0[1] + u * P1[1] + v * P2[1]) / cell),
+                         fl((w * P0[2] + u * P1[2] + v * P2[2]) / cell)))
+    return occ
+
+
+def _box_blur(img, mask):
+    N = img.w
+    for c in range(img.ch):
+        p = img.p[c]
+        h = array('f', [(a + b + d) / 3.0 for a, b, d in zip(p[-1:] + p[:-1], p, p[1:] + p[:1])])
+        v = array('f', [(a + b + d) / 3.0 for a, b, d in zip(h[-N:] + h[:-N], h, h[N:] + h[:N])])
+        for i in range(N * N):
+            if mask[i]:
+                p[i] = v[i]
+
+
+def interior_as(G, occ):
+    """Ambient shadow (white = open): 8 rays per texel over the normal hemisphere through the voxelised cabin,
+    plus a footwell/low-area darkening. Grey in all channels."""
+    N = G.N
+    img = Img(N, N, 3, (255, 255, 255))
+    out = img.p[0]
+    el = math.radians(55.0)
+    se, ce = math.sin(el), math.cos(el)
+    fl = math.floor
+    inv = 1.0 / AO_CELL
+    nr = 7
+    ring = [(math.cos(2 * math.pi * k / nr), math.sin(2 * math.pi * k / nr)) for k in range(nr)]
+    for i in range(N * N):
+        if not G.mask[i]:
+            continue
+        nx, ny, nz = G.nx[i], G.ny[i], G.nz[i]
+        px, py, pz = G.x[i], G.y[i], G.z[i]
+        if abs(ny) < 0.9:
+            t1 = _norm(_cross((0.0, 1.0, 0.0), (nx, ny, nz)))
+        else:
+            t1 = _norm(_cross((1.0, 0.0, 0.0), (nx, ny, nz)))
+        t2 = _cross((nx, ny, nz), t1)
+        rot = _h(i % N, i // N, 0, 5) * 2.0 * math.pi
+        cr, sr = math.cos(rot), math.sin(rot)
+        dirs = [(nx, ny, nz)]
+        for cs, sn in ring:
+            a, b = cs * cr - sn * sr, cs * sr + sn * cr
+            dirs.append(tuple(se * (nx, ny, nz)[k] + ce * (a * t1[k] + b * t2[k]) for k in range(3)))
+        hit = 0.0
+        for d in dirs:
+            for s, w in zip(AO_STEPS, AO_WEIGHTS):
+                if (fl((px + d[0] * s) * inv), fl((py + d[1] * s) * inv), fl((pz + d[2] * s) * inv)) in occ:
+                    hit += w
+                    break
+        a = 1.0 - 0.85 * (hit / (nr + 1))
+        a *= 0.80 + 0.20 * smooth(0.63, 1.25, py)                       # footwells and low areas
+        out[i] = 255.0 * _clamp01(a)
+    _box_blur(img, G.mask)
+    img.p[1] = array('f', img.p[0])
+    img.p[2] = array('f', img.p[0])
     return img
 
 
-def normal_noise(size, strength, scale, seed):
-    H = array('f', [0.0]) * (size * size)
-    for y in range(size):
-        for x in range(size):
-            H[y * size + x] = fbm2(x / size * scale, y / size * scale, seed, 3)
-    mask = bytearray(b'\x01') * (size * size)
-    return height_to_nohq(H, size, mask, strength * size / 32.0)
+# ---- glass --------------------------------------------------------------------------------------------
+FRIT_SOLID = 0.05          # solid black band width (model units, ~3 cm real)
+FRIT_FADE = 0.14           # the band ends in a dot-matrix fade up to this distance from the glass edge
+FRIT_PITCH = 6             # dot pitch in texels
+GLASS_TINT = (50, 62, 64)
+GLASS_ALPHA = 70.0
+FRIT_COL = (9, 9, 10)
 
 
-def crack_tex(size, col, alpha):
-    """shattered glass: voronoi cell borders = cracks (more opaque, whiter)."""
-    cx, cy = 0.62, 0.38
-    pts = []
-    for k in range(70):
-        ang = _h(k, 1, 0, 91) * 2 * math.pi
-        rad = (_h(k, 2, 0, 91) ** 1.7) * 0.75
-        pts.append((cx + math.cos(ang) * rad, cy + math.sin(ang) * rad))
-    img = Img(size, size, 4)
-    for y in range(size):
-        v = y / size
-        for x in range(size):
-            u = x / size
+def _frit(G, i, px, py):
+    """0..1 black-frit coverage at a glass texel: solid near the edge, dot matrix fading inwards."""
+    d = G.seal[i]
+    if d >= FRIT_FADE:
+        return 0.0
+    if d <= FRIT_SOLID:
+        return 1.0
+    cov = 1.0 - smooth(FRIT_SOLID, FRIT_FADE, d)
+    pch = FRIT_PITCH
+    row = py // pch
+    cx = ((px + (row & 1) * pch * 0.5) % pch) - pch * 0.5
+    cy = (py % pch) - pch * 0.5
+    rad = pch * 0.62 * math.sqrt(cov)
+    return _clamp01(rad - math.sqrt(cx * cx + cy * cy) + 0.5)
+
+
+def glass_textures(G, destruct=False):
+    """-> (RGBA colour with opacity in alpha, smdi). destruct = shattered glass (3D Voronoi cracks)."""
+    N = G.N
+    img = Img(N, N, 4, GLASS_TINT + (GLASS_ALPHA,))
+    smdi = Img(N, N, 3, (255, 255, 245))
+    R, Gc, Bc, A = img.p
+    seeds = {}
+
+    def seed(cx, cy, cz):
+        k = (cx, cy, cz)
+        s = seeds.get(k)
+        if s is None:
+            s = seeds[k] = ((cx + _h(cx, cy, cz, 101)) * 0.2, (cy + _h(cx, cy, cz, 103)) * 0.2, (cz + _h(cx, cy, cz, 105)) * 0.2)
+        return s
+    for i in range(N * N):
+        if not G.mask[i]:
+            continue
+        x, y, z = G.x[i], G.y[i], G.z[i]
+        px, py = i % N, i // N
+        n = fbm3(x * 2.5, y * 2.5, z * 2.5, 97, 2) - 0.5
+        c = (GLASS_TINT[0] + 10 * n, GLASS_TINT[1] + 12 * n, GLASS_TINT[2] + 12 * n)
+        a = GLASS_ALPHA + 14.0 * n
+        s_g, s_b = 255.0, 245.0
+        if destruct:
+            ix, iy, iz = int(math.floor(x / 0.2)), int(math.floor(y / 0.2)), int(math.floor(z / 0.2))
             d1 = d2 = 9.0
-            for px, py in pts:
-                d = (px - u) ** 2 + (py - v) ** 2
-                if d < d1:
-                    d1, d2 = d, d1
-                elif d < d2:
-                    d2 = d
-            e = math.sqrt(d2) - math.sqrt(d1)
-            k = 1.0 - smooth(0.0, 0.012, e)
-            img.set(y * size + x, (col[0] + 110 * k, col[1] + 110 * k, col[2] + 110 * k, alpha + (235 - alpha) * k))
-    return img
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for dz in (-1, 0, 1):
+                        q = seed(ix + dx, iy + dy, iz + dz)
+                        d = (q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2
+                        if d < d1:
+                            d1, d2 = d, d1
+                        elif d < d2:
+                            d2 = d
+            k = 1.0 - smooth(0.0, 0.007, math.sqrt(d2) - math.sqrt(d1))
+            c = (c[0] * 1.15 + 110 * k, c[1] * 1.15 + 110 * k, c[2] * 1.15 + 110 * k)
+            a = 130.0 + 14.0 * n + (235.0 - 130.0) * k
+            s_g, s_b = 200.0, 150.0
+        f = _frit(G, i, px, py)
+        if f > 0.0:
+            c = lerp3(c, FRIT_COL, f)
+            a = a + (245.0 - a) * f
+            s_g += (80.0 - s_g) * f
+            s_b += (60.0 - s_b) * f
+        R[i], Gc[i], Bc[i], A[i] = c[0], c[1], c[2], a
+        smdi.p[1][i] = s_g
+        smdi.p[2][i] = s_b
+    return img, smdi
 
 
 # =====================================================================================================
@@ -1019,23 +1365,40 @@ def main(argv=None):
     save('forester_rim_co', co)
     save('forester_rim_nohq', downsample(nohq, 4))
     save('forester_rim_smdi', smdi)
-    # ---- chassis / underbody (degenerate UVs, see above)
-    chas = (36, 36, 38)
-    img = noise_tex(256, chas, 14, 8, 41); pin_corners(img, chas); save('forester_chassis_co', img)
-    save('forester_chassis_nohq', normal_noise(256, 0.5, 8, 43))
-    save('forester_chassis_smdi', flat(64, (255, 70, 60)))
-    burnt = (52, 42, 36)
-    img = noise_tex(256, burnt, 40, 6, 47); pin_corners(img, burnt); save('forester_chassis_destruct_co', img)
-    # ---- interior: dark grey cloth / plastic
-    inte = (74, 74, 72)
-    img = weave_tex(256, inte); pin_corners(img, inte); save('forester_interior_co', img)
-    save('forester_interior_nohq', normal_noise(256, 0.4, 24, 53))
-    save('forester_interior_smdi', flat(64, (255, 30, 45)))
-    save('forester_interior_as', flat(64, (255, 255, 255)))
-    # ---- glass (alpha = opacity), slight green-grey tint
-    save('forester_glass_ca', flat(64, (58, 70, 72, 92)))
-    save('forester_glass_smdi', flat(64, (255, 255, 255)))
-    img = crack_tex(512, (70, 78, 80), 150); pin_corners(img, (120, 128, 130, 190)); save('forester_glass_destruct_ca', img)
+    # ---- chassis (= exhaust system), 1024
+    print('baking chassis (exhaust) ...')
+    Gc_ = bake(S['chassis'], 1024, stats=st)
+    print('  chassis: coverage %.1f%%, texel %.4f model units, overlaps %s' % (st['coverage'] * 100, st['texel'], st['overlap'] or 'none'))
+    dilate(Gc_, 8)
+    co, nohq, smdi = chassis_textures(Gc_)
+    save('forester_chassis_co', co)
+    save('forester_chassis_nohq', nohq)
+    save('forester_chassis_smdi', downsample(smdi, 2))
+    save('forester_chassis_destruct_co', chassis_textures(Gc_, burnt=True)[0])
+    # ---- interior: colour 2048, normal/smdi/ambient shadow 1024
+    print('baking interior ...')
+    Gi = bake(S['interior'], 2048, tagmap=INT_TAGS, stats=st)
+    print('  interior: coverage %.1f%%, texel %.4f model units, UV overlaps: %s' % (st['coverage'] * 100, st['texel'], st['overlap'] or 'none'))
+    dilate(Gi, 16)
+    save('forester_interior_co', interior_co(Gi))
+    del Gi
+    Gi1 = bake(S['interior'], 1024, tagmap=INT_TAGS)
+    dilate(Gi1, 8)
+    nohq, smdi = interior_nohq_smdi(Gi1)
+    save('forester_interior_nohq', nohq)
+    save('forester_interior_smdi', downsample(smdi, 2))
+    print('ambient shadow ...')
+    save('forester_interior_as', interior_as(Gi1, voxelise(S['occluders'])))
+    del Gi1
+    # ---- glass (alpha = opacity)
+    print('baking glass ...')
+    Gg = bake(S['glass'], 1024, seals=S['seals'], seal_reach=FRIT_FADE + 0.02, stats=st)
+    print('  glass: coverage %.1f%%, texel %.4f model units, overlaps %s' % (st['coverage'] * 100, st['texel'], st['overlap'] or 'none'))
+    dilate(Gg, 8)
+    co, smdi = glass_textures(Gg)
+    save('forester_glass_ca', co)
+    save('forester_glass_smdi', downsample(smdi, 2))
+    save('forester_glass_destruct_ca', glass_textures(Gg, destruct=True)[0])
 
     if a.no_previews:
         return
@@ -1055,6 +1418,25 @@ def main(argv=None):
     write_png(os.path.join(pv, 'render_damage_three_quarter.png'), render(S, dmg, *VIEWS['three_quarter'], width=768))
     dst = dict(texs, forester_paint=written['forester_paint_destruct_co'])
     write_png(os.path.join(pv, 'render_destruct_three_quarter.png'), render(S, dst, *VIEWS['three_quarter'], width=768))
+    # cutaway of the cabin (roof lining removed, no body shell) with the ambient shadow multiplied in
+    co, asx = written['forester_interior_co'], written['forester_interior_as']
+    lit = Img(co.w, co.h, 3)
+    f = co.w // asx.w
+    for y in range(co.h):
+        for x in range(co.w):
+            k = asx.p[0][(y // f) * asx.w + x // f] / 255.0
+            i = y * co.w + x
+            lit.set(i, (co.p[0][i] * k, co.p[1][i] * k, co.p[2][i] * k))
+    cut = {'render': [(m, t) for m, t in S['render'] if not (m == 'forester_interior' and t.N[1] < -0.5 and
+                                                              sum(p[1] for p in t.P) / 3.0 > 2.0)]}
+    ct = {'forester_interior': lit, 'forester_chassis': written['forester_chassis_co'],
+          'forester_tyre': written['forester_tyre_co'], 'forester_rim': written['forester_rim_co']}
+    write_png(os.path.join(pv, 'render_interior_top.png'), render(cut, ct, (0, -1, 0), (0, 0, -1), width=900))
+    write_png(os.path.join(pv, 'render_interior_three_quarter.png'), render(cut, ct, (-0.55, -0.75, 0.6), (0, 1, 0), width=1024))
+    write_png(os.path.join(pv, 'render_interior_front.png'), render(cut, ct, (0, 0, 1), (0, 1, 0), width=800))
+    write_png(os.path.join(pv, 'render_underbody.png'),
+              render(S, dict(texs, forester_interior=lit), (0, 1, 0), (0, 0, -1), width=640))
+    print('  render_interior_*.png, render_underbody.png')
     if a.variants:
         for sch in sorted(SCHEMES):
             t2 = dict(texs, forester_paint=paint_co(G2, sch))
