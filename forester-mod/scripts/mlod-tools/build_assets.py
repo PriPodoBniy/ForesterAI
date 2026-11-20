@@ -18,7 +18,16 @@ os.makedirs(OUT, exist_ok=True)
 log = []
 
 # -------------------------------------------------------------------- constants
-WHEEL_R = 0.589            # radius of the supplied wheel FBX (1.178 m dia)
+WHEEL_R_FBX = 0.589        # radius of the supplied wheel FBX (1.178 m dia)
+# Wheel radius (scale workstream, step 2): the body's wheel arches were measured around the axles (docs/reports/model.md,
+# "Реальный размер, ступицы и колёса"): lip top 0.756 m (front) / 0.710 m (rear) above the axle, i.e. 28 % / 21 % of the
+# 0.589 tyre: the arches were made for a bigger wheel and the car looked jacked up. New radius 0.6332 = 215/70R16
+# (0.3537 m) at the body scale 2.525/4.52 = 0.5586: rear gap 0.077 (12 %), front 0.123. The FBX mesh is scaled RADIALLY
+# (y, z) by WHEEL_MESH_K, the width stays 0.404. The wheel centre stays where the source put it (WHEEL_CY), so the body
+# rises by 0.6332 - 0.589 = 0.0442 (DY). Rollback: SUG_OLD_WHEEL=1 (0.589, byte-identical to step 1).
+OLD_WHEEL = os.environ.get('SUG_OLD_WHEEL') == '1'
+WHEEL_R = WHEEL_R_FBX if OLD_WHEEL else 0.6332
+WHEEL_MESH_K = WHEEL_R / WHEEL_R_FBX
 WHEEL_W = 0.404
 WHEEL_MASS = 20.0          # kg in the wheel item's Geometry LOD (both reference mods use 20)
 WHEEL_CY = -1.103          # wheel centre height in model space (before lift)
@@ -469,8 +478,10 @@ STRUT_TRAVEL = {'1': (0.115, 0.108), '2': (0.206, 0.138)}   # axle digit -> (tra
 STRUT_TOP_GAP = 0.06        # top mount centre this far below the wheel-arch lip top (measured from the body per axle)
 
 
-def wheel_mesh(squash=1.0):
-    """Visual LOD of the FBX wheel in the wheel's local frame (unchanged code of the old section 11)."""
+def wheel_mesh(squash=1.0, k=None):
+    """Visual LOD of the FBX wheel in the wheel's local frame (code of the old section 11), radially scaled by k
+    (default WHEEL_MESH_K, step 2; normals transformed by the inverse-transpose)."""
+    k = WHEEL_MESH_K if k is None else k
     cx, cy, cz = WHEEL_SRC_C
     L = mlod.new_lod(1.0)
     idx = {}
@@ -479,6 +490,9 @@ def wheel_mesh(squash=1.0):
         for (x, y, z, nx, ny, nz, u, v) in tri:
             lx, ly, lz = x - cx, y - cy, z - cz
             lx, lz, nx, nz = -lx, -lz, -nx, -nz          # outer face towards -X (vanilla convention)
+            if k != 1.0:
+                ly, lz = ly * k, lz * k
+                nx, ny, nz = _v_norm((nx, ny / k, nz / k))
             if squash != 1.0 and ly < 0:
                 ly *= squash
             key = (round(lx, 4), round(ly, 4), round(lz, 4))
@@ -486,10 +500,10 @@ def wheel_mesh(squash=1.0):
                 idx[key] = mlod.add_point(L, lx, ly, lz)
             pidx.append((idx[key], (nx, ny, nz), u, 1.0 - v))
         r = sum(math.hypot(L.pts[p[0]][1], L.pts[p[0]][2]) for p in pidx) / 3.0
-        tex, mat = (P + 'forester_rim_co.paa', P + 'forester_rim.rvmat') if r < WHEEL_R * 0.70 else (P + 'forester_tyre_co.paa', P + 'forester_tyre.rvmat')
+        tex, mat = (P + 'forester_rim_co.paa', P + 'forester_rim.rvmat') if r < WHEEL_R_FBX * k * 0.70 else (P + 'forester_tyre_co.paa', P + 'forester_tyre.rvmat')
         fi = mlod.add_face(L, [p[0] for p in pidx], 0, tex, mat, pidx[0][1])
-        for k, p in enumerate(pidx):
-            L.faces[fi]['verts'][k][2] = p[2]; L.faces[fi]['verts'][k][3] = p[3]
+        for q, p in enumerate(pidx):
+            L.faces[fi]['verts'][q][2] = p[2]; L.faces[fi]['verts'][q][3] = p[3]
     return L
 
 
@@ -536,7 +550,7 @@ def wheel_parts(L):
     return {k: sorted(v) for k, v in out.items()}
 
 
-WHEEL_PARTS = wheel_parts(wheel_mesh())
+WHEEL_PARTS = wheel_parts(wheel_mesh(k=1.0))     # classified on the unscaled mesh; face order is the same for any k
 WHEEL_KEEP = sorted(WHEEL_PARTS['tyre'] + WHEEL_PARTS['rim'] + WHEEL_PARTS['nuts'])
 WHEEL_MOVE = sorted(WHEEL_PARTS['disc'] + WHEEL_PARTS['caliper'] + WHEEL_PARTS['hub'])
 
@@ -670,28 +684,29 @@ def hub_kit(Lw, sw, top_y, travel):
         kit.faces.append(dict(pts=[tuple(Lw.pts[v[0]][:3]) for v in f['verts'][:f['nv']]],
                               uv=[(v[2], v[3]) for v in f['verts'][:f['nv']]], n=(-n[0], -n[1], -n[2]), group='steer'))
     # 2. hub flange (closes the disc's centre hole, r 0.102) + bearing housing + 5 studs on the lug-nut circle
-    kit.tube([(-0.106, 0.0, 0.0), (-0.094, 0.0, 0.0)], 0.098, 20, 'disc', 'steer')
-    kit.tube([(-0.094, 0.0, 0.0), (-0.020, 0.0, 0.0)], 0.058, 16, 'dark', 'steer')
+    K = WHEEL_MESH_K                  # step 2: radial (y, z) dimensions follow the radially scaled wheel mesh
+    kit.tube([(-0.106, 0.0, 0.0), (-0.094, 0.0, 0.0)], 0.098 * K, 20, 'disc', 'steer')
+    kit.tube([(-0.094, 0.0, 0.0), (-0.020, 0.0, 0.0)], 0.058 * K, 16, 'dark', 'steer')
     for fl in _components(Lw, WHEEL_PARTS['nuts']):
         ps = [Lw.pts[v[0]] for fi in fl for v in Lw.faces[fi]['verts'][:3]]
         cy_, cz_ = sum(p[1] for p in ps) / len(ps), sum(p[2] for p in ps) / len(ps)
         kit.tube([(-0.106, cy_, cz_), (-0.142, cy_, cz_)], 0.0075, 6, 'light', 'steer')
     # 3. knuckle (upright) behind the disc, on the steering axis (local x 0.017..0.086)
-    kit.tube([(0.051, -0.19, 0.0), (0.051, 0.27, 0.0)], 0.05, 4, 'dark', 'steer', phase=math.pi / 4)
+    kit.tube([(0.051, -0.19 * K, 0.0), (0.051, 0.27 * K, 0.0)], 0.05, 4, 'dark', 'steer', phase=math.pi / 4)
     # 4. strut: bottom S0 just inboard of the tyre (inner face x = +WHEEL_W/2), top T under the arch lip, tilted inboard
     up, down = travel
     hw = WHEEL_W / 2.0
-    S0 = (hw + 0.090, 0.10, 0.0)     # tube surface 4.8 cm inboard of the tyre; a tyre steered 30 deg reaches hw/cos30 at z=0
+    S0 = (hw + 0.090, 0.10 * K, 0.0)     # tube surface 4.8 cm inboard of the tyre; a tyre steered 30 deg reaches hw/cos30 at z=0
     T = (hw + 0.190, top_y, 0.0)
     ax = _v_norm(_v_sub(T, S0))
 
     def on_axis(y):                                   # point of the strut axis at height y
         return _v_add(S0, _v_mul(_v_sub(T, S0), (y - S0[1]) / (T[1] - S0[1])))
     tube_top = top_y - up - 0.04                      # tube top at full bump stays 4 cm under the top mount
-    seat_lo = 0.15 + up + 0.02                        # static lower seat: above the bracket top (0.15) at full bump
+    seat_lo = 0.15 * K + up + 0.02                        # static lower seat: above the bracket top (0.15) at full bump
     assert seat_lo < tube_top and S0[1] + 0.05 < tube_top, (seat_lo, tube_top)
     kit.tube([S0, on_axis(tube_top)], 0.042, 10, 'dark', 'damper')                              # moving tube
-    kit.tube([(0.051, 0.12, 0.0), _v_add(S0, (0.0, 0.02, 0.0))], 0.03, 4, 'dark', 'damper', phase=math.pi / 4)  # bracket
+    kit.tube([(0.051, 0.12 * K, 0.0), _v_add(S0, (0.0, 0.02, 0.0))], 0.03, 4, 'dark', 'damper', phase=math.pi / 4)  # bracket
     kit.tube([on_axis(max(S0[1] + 0.02, tube_top - down - 0.04)), T], 0.016, 8, 'light', 'static')  # rod (static)
     kit.ring(on_axis(seat_lo), ax, 0.050, 0.100, 0.014, 16, 'dark', 'static')                   # lower spring seat
     kit.ring(on_axis(top_y - 0.035), ax, 0.017, 0.105, 0.014, 16, 'dark', 'static')              # upper spring seat
@@ -707,8 +722,8 @@ def hub_kit(Lw, sw, top_y, travel):
         helix.append(_v_add(c, _v_add(_v_mul(u, 0.078 * math.cos(a)), _v_mul(w, 0.078 * math.sin(a)))))
     kit.tube(helix, 0.011, 6, 'dark', 'static', ref=ax)
     # 5. lower A-arm: knuckle bottom -> two inner pivots under the body (moves with the damper, no steering)
-    for zz in (-0.24, 0.24):
-        kit.tube([(0.051, -0.17, 0.0), (hw + 0.42, -0.12, zz)], 0.022, 6, 'dark', 'damper')
+    for zz in (-0.24 * K, 0.24 * K):
+        kit.tube([(0.051, -0.17 * K, 0.0), (hw + 0.42, -0.12 * K, zz)], 0.022, 6, 'dark', 'damper')
     # static parts must clear the tyre (x > inner face + 1 cm) wherever the tyre can reach them (y < R + travelMaxUp)
     for f in kit.faces:
         if f['group'] == 'static':
@@ -769,7 +784,7 @@ def add_hub_faces(L, kit, centre, side, axle):
 
 if not OLD_HUBS:
     _Lw = wheel_mesh()
-    _sw = hub_swatches(_Lw)
+    _sw = hub_swatches(wheel_mesh(k=1.0))
     _tops = {}
     for _k, _c in WHEELS.items():
         _tops.setdefault(_k[-1], []).append(arch_top(R1, _c))

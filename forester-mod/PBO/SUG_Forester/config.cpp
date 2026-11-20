@@ -230,8 +230,8 @@ class CfgVehicles
 			"SUGForester_Wheel_2_2"
 		};
 		rotationFlags=4;
-		radiusByDamage[]={0,0.589,0.3,0.52,0.9998,0.43,0.9999,0.35};
-		radius=0.589;
+		radiusByDamage[]={0,0.6332,0.3,0.559,0.9998,0.4623,0.9999,0.3763};
+		radius=0.6332;
 		width=0.404;
 		tyreType=0;
 		tyreOffroadResistance=0.80000001;
@@ -247,7 +247,7 @@ class CfgVehicles
 		displayName="$STR_SUG_Forester_Wheel_Ruined0";
 		descriptionShort="$STR_SUG_Forester_Wheel_Ruined1";
 		model="\SUG_Forester\vehicles\forester_wheel_destroyed.p3d";
-		radius=0.41;
+		radius=0.4408;
 		width=0.404;
 		tyreType=0;
 		tyreOffroadResistance=0.02;
@@ -760,8 +760,8 @@ class CfgVehicles
 					wheelHubRadius=0.25;
 					class Differential
 					{
-						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
-						ratio=7.88;
+						// real final drive 4.444 x wheel radius 0.6332/0.3322 (real SF5 speeds per gear, 215/60R16) = 8.471; was 7.88 (r 0.589), 3.9
+						ratio=8.471;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
@@ -794,8 +794,8 @@ class CfgVehicles
 					wheelHubRadius=0.25;
 					class Differential
 					{
-						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
-						ratio=7.88;
+						// real final drive 4.444 x wheel radius 0.6332/0.3322 (real SF5 speeds per gear, 215/60R16) = 8.471; was 7.88 (r 0.589), 3.9
+						ratio=8.471;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
