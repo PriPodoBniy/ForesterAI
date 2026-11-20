@@ -116,6 +116,8 @@ for L in (R0, R1):
 # (set 3 has 4 distinct points, 3% coverage)). The engine samples set 0, so copy the chosen set into set 0 for those
 # faces only: both the face records and the set-0 #UVSet# tag. '#UVSet#' layout: u32 set index, then per face,
 # per vertex (u f32, v f32) in face order. Other sets and Paint faces are not touched.
+GLASS_FILL_UV = (0.004, 0.004)   # V3: top-left of forester_glass_ca = unpainted fill, measured uniform over 12 x 12 texels
+GLASS_FILLED = []
 UV_SRC_SET = {'Chassis': (1,), 'Windows': (2, 4), 'Interior': (4, 3)}   # preferred set first; per-face fallback to the next
 # when a face is degenerate (all vertices equal) in the preferred set (2 windscreen faces live in set 4, 1 interior face in set 3)
 
@@ -139,7 +141,17 @@ def fix_uv_set0(L, mats):
                 src = cand
                 break
         if src is None:
-            continue    # no usable set (e.g. trunk-glass faces: only set 1 is valid there) -> keep set 0 as it was
+            # no usable set (trunk-glass faces: only set 1 is valid there, and that one is the exhaust's island).
+            # V3 (visual fix): such a Windows face used to keep its degenerate set 0 (every vertex at (0,1)), i.e. one texel
+            # of forester_glass_ca that is the frit (alpha 245, near-black) -> an almost opaque black rear window.
+            # Point all its vertices at GLASS_FILL_UV instead: the unpainted fill of the glass atlas (50,62,64, alpha 70) =
+            # the plain tinted pane every other window has between its frit dots. Face record AND set-0 tag, nothing else.
+            if m == 'Windows':
+                for k in range(f['nv']):
+                    sets[0][off[fi] + 8 * k:off[fi] + 8 * k + 8] = struct.pack('<ff', *GLASS_FILL_UV)
+                    f['verts'][k][2], f['verts'][k][3] = GLASS_FILL_UV
+                GLASS_FILLED.append(fi)
+            continue
         sets[0][off[fi]:off[fi] + 8 * f['nv']] = sets[src][off[fi]:off[fi] + 8 * f['nv']]
         for k in range(f['nv']):
             u, v = struct.unpack_from('<ff', sets[0], off[fi] + 8 * k)
@@ -150,6 +162,7 @@ def fix_uv_set0(L, mats):
 
 for _L in (R0, R1):
     log.append('uv set0 fixed on %d faces (LOD res %s)' % (fix_uv_set0(_L, face_mat), _L.res))
+log.append('V3 rear-window faces without a usable UV set -> glass fill UV %s: %d (both res LODs)' % (GLASS_FILL_UV, len(GLASS_FILLED)))
 
 # -------------------------------------------------------------------- 3. damage zones / lights (as in 0.2, on the full mesh)
 moving = {}
@@ -645,6 +658,166 @@ lods[1].res = 2.0
 # -------------------------------------------------------------------- 10. global translation, write
 for L in lods:
     mlod.translate(L, 0.0, DY, DZ)
+
+# ==================================================================== V. VISUAL FIXES FROM THE FIRST IN-GAME TEST (branch forester/visual)
+# Works in the current unscaled model space (after the translation above: front = -Z, ground y = 0, wheel centre y = 0.589).
+# Blocks V1 (engine-bay box), V2 (headlight lens backing + bulb proxies), V3 (rear-window UV) are self-contained.
+# Report: docs/reports/textures.md, "Визуальные правки по скринам".
+def v_components(L):
+    """-> list of face-index lists: connected components, points welded by position (1e-4)."""
+    key, rep = {}, []
+    for i, p in enumerate(L.pts):
+        rep.append(key.setdefault((round(p[0], 4), round(p[1], 4), round(p[2], 4)), i))
+    par_ = {}
+
+    def fnd(a):
+        while par_.setdefault(a, a) != a:
+            par_[a] = par_[par_[a]]; a = par_[a]
+        return a
+    for f in L.faces:
+        r = [rep[v[0]] for v in f['verts'][:f['nv']]]
+        for v in r[1:]:
+            par_[fnd(v)] = fnd(r[0])
+    comps = {}
+    for i, f in enumerate(L.faces):
+        comps.setdefault(fnd(rep[f['verts'][0][0]]), []).append(i)
+    return list(comps.values()), rep
+
+
+# -------------------------------------------------------------------- V1. remove the white engine-bay box (visual LODs only)
+# In-game: a closed white box around the engine under the open hood. It is a closed 12-triangle component (6 quads) of
+# the source model, material forester_paint (11 faces) + forester_interior (1 face, the rear one), measured box
+# x -0.706..0.617, y 0.612..1.422, z -3.152..-1.345 (extent 1.32 x 0.81 x 1.81), nothing else inside it. It is NOT a
+# firewall: a ray cast from the bay towards the cabin without the box hits interior-material dash/bulkhead faces at
+# z -0.9..-1.3 over the whole footprint (x -0.68..0.6, y 0.65..1.4), so the box carries no separating wall and all 12
+# faces go (no chassis-material face kept). Geometry / View / Fire / Memory LODs are not touched. The cabin-mirroring
+# step R2 reported "1 interior face kept" for exactly this box (its rear face); it now finds none.
+V1_BOX = ((-0.706, 0.617), (0.612, 1.422), (-3.152, -1.345))
+V1_TOL = 0.02
+
+
+def v1_box_faces(L):
+    comps, rep = v_components(L)
+    hits = []
+    for fl in comps:
+        if len(fl) != 12 or any(L.faces[i]['nv'] != 3 for i in fl):
+            continue
+        pts = [L.pts[v[0]] for i in fl for v in L.faces[i]['verts'][:3]]
+        if any(abs(min(p[k] for p in pts) - V1_BOX[k][0]) > V1_TOL or abs(max(p[k] for p in pts) - V1_BOX[k][1]) > V1_TOL
+               for k in range(3)):
+            continue
+        edges = Counter()
+        for i in fl:                                 # closed shell: every welded edge is shared by exactly two faces
+            r = [rep[v[0]] for v in L.faces[i]['verts'][:3]]
+            for a, b in ((r[0], r[1]), (r[1], r[2]), (r[2], r[0])):
+                edges[(min(a, b), max(a, b))] += 1
+        if set(edges.values()) != {2}:
+            continue
+        hits.append(fl)
+    return hits
+
+
+for _k in (0, 1):
+    _hit = v1_box_faces(lods[_k])
+    assert len(_hit) == 1, ('engine box not found exactly once in visual LOD', _k, len(_hit))
+    _gone = set(_hit[0])
+    log.append('V1 engine-bay box removed (LOD res %s): %d faces %s, materials %s'
+               % (lods[_k].res, len(_gone), sorted(_gone), dict(Counter(lods[_k].faces[i]['mat'].split('\\')[-1] for i in _gone))))
+    lods[_k] = mlod.subset_lod(lods[_k], [i for i in range(len(lods[_k].faces)) if i not in _gone])
+
+# -------------------------------------------------------------------- V2. headlights: dark reflector bowl behind each lens, bulb proxy behind the lens
+# The lenses (selections light_left / light_right) become transparent in the config/rvmats (forester_lights*), so one would
+# look through them into the empty bay, and the replacement_headlight proxies (Reflector_1_1 / Reflector_2_1) sat IN FRONT
+# of the lens: the proxy origin was at z -3.525, the lens front surface at the bulb axis is z -3.46 / -3.47 (the lens is a thin
+# slanted double-walled shell: front and back surface ~0.09 m apart, measured by ray casts along z through the lens faces).
+#  a) bulb: proxy points p0..p2 are moved +Z (backwards) so that the origin lies V2_BULB_BEHIND behind the lens FRONT surface
+#     at the bulb axis (x/y unchanged, orientation unchanged = same up/dir vectors). Proxy names / selections are kept.
+#     Only the res LODs carry these proxies (the View/Fire geometry never had them), the Memory LOD light points
+#     (light_left/_dir, the beam origin) are NOT moved: the beam should start at the lens, not inside the car.
+#  b) bowl: 5 opaque quads (4 walls + back plate), a funnel from just behind the lens' BACK surface (the rim follows the
+#     slanted surface, corner heights are ray-cast) to a smaller back plate V2_BOWL depth behind it. Winding: the numeric
+#     (p1-p0)x(p2-p0) of every face of this model points AWAY from the viewer (checked on 22 059 of 22 060 body faces), so each
+#     quad is wound until that holds for a viewer inside the cavity. Material forester_chassis (dull dark metal, no env-map
+#     blow-out like the paint) with a procedural dark colour texture, UV (0,0) on flat normal/smdi texels. Faces belong to
+#     NO selection (the lens selections carry the transparent hidden-selection material, the bowl must stay opaque).
+V2_LIGHTS = (('light_left', 'Reflector_1_1'), ('light_right', 'Reflector_2_1'))
+V2_BULB_BEHIND = 0.22                    # m, bulb origin behind the lens front surface (task: 0.15..0.25)
+V2_BOWL_BOX = (-0.21, 0.21, -0.14, 0.085)   # m, opening relative to the bulb axis: x0, x1, y0, y1 (lens is ~0.48 x 0.35; the paint bezel above it starts at y 1.386)
+V2_BOWL_DEPTH = 0.30                     # m, back plate behind the lens back surface at the bulb axis
+V2_BOWL_BACK = 0.55                      # back plate size relative to the opening
+V2_BOWL_TEX = '#(argb,8,8,3)color(0.07,0.07,0.08,1,CO)'
+V2_BOWL_MAT = MATS['Chassis'][1]
+
+
+def v2_ray_z(tris, x, y):
+    """z of every intersection of the line (x, y, *) with the triangles (list of 3 points), sorted."""
+    zs = []
+    for a, b, c in tris:
+        # barycentric test in the xy plane, then z interpolation
+        d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(d) < 1e-12:
+            continue
+        w0 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d
+        w1 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d
+        w2 = 1.0 - w0 - w1
+        if w0 >= 0 and w1 >= 0 and w2 >= 0:
+            zs.append(w0 * a[2] + w1 * b[2] + w2 * c[2])
+    return sorted(zs)
+
+
+def v2_headlight(L, lens_sel, proxy_sel):
+    lens = []
+    for fi in mlod.sel_faces(L, lens_sel):
+        f = L.faces[fi]
+        ps = [L.pts[v[0]][:3] for v in f['verts'][:f['nv']]]
+        for k in range(1, len(ps) - 1):
+            lens.append((ps[0], ps[k], ps[k + 1]))
+    pf = mlod.sel_faces(L, proxy_sel)
+    assert len(pf) == 1 and L.faces[pf[0]]['nv'] == 3, (proxy_sel, pf)
+    pi = [v[0] for v in L.faces[pf[0]]['verts'][:3]]
+    ox, oy, oz = L.pts[pi[0]][:3]
+    zs = v2_ray_z(lens, ox, oy)
+    assert len(zs) >= 2, ('lens not hit at the bulb axis', lens_sel, zs)
+    z_front, z_back = zs[0], zs[-1]
+    dz = (z_front + V2_BULB_BEHIND) - oz
+    for p in pi:
+        L.pts[p][2] += dz
+    bx0, bx1, by0, by1 = V2_BOWL_BOX
+    mx, my = ox + 0.5 * (bx0 + bx1), oy + 0.5 * (by0 + by1)            # opening centre
+    hx, hy = 0.5 * (bx1 - bx0), 0.5 * (by1 - by0)
+    ring = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    front, back = [], []
+    for sx, sy in ring:
+        x, y = mx + sx * hx, my + sy * hy
+        zz = v2_ray_z(lens, x, y)
+        assert zz, ('bowl corner outside the lens', lens_sel, x, y)
+        front.append(mlod.add_point(L, x, y, zz[-1] + 0.01))
+        back.append(mlod.add_point(L, mx + sx * hx * V2_BOWL_BACK, my + sy * hy * V2_BOWL_BACK, z_back + V2_BOWL_DEPTH))
+    cav = (mx, my, z_back + 0.5 * V2_BOWL_DEPTH)
+    quads = [[front[0], front[1], back[1], back[0]], [front[1], front[2], back[2], back[1]],
+             [front[2], front[3], back[3], back[2]], [front[3], front[0], back[0], back[3]], [back[0], back[1], back[2], back[3]]]
+    for q in quads:
+        P = [L.pts[i][:3] for i in q]
+        for _try in (0, 1):
+            e1 = [P[1][k] - P[0][k] for k in range(3)]; e2 = [P[2][k] - P[0][k] for k in range(3)]
+            n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]
+            ln = math.sqrt(sum(c * c for c in n)); n = [c / ln for c in n]
+            cen = [sum(p[k] for p in P) / 4.0 for k in range(3)]
+            if sum(n[k] * (cav[k] - cen[k]) for k in range(3)) < 0:
+                break                      # numeric normal points away from the cavity = face is visible from inside
+            q.reverse(); P.reverse()
+        else:
+            raise AssertionError('bowl quad cannot be wound towards the cavity')
+        mlod.add_face(L, q, 0, V2_BOWL_TEX, V2_BOWL_MAT, n)
+    return dict(lens=lens_sel, front=round(z_front, 3), back=round(z_back, 3), bulb_dz=round(dz, 3),
+                bulb_z=round(oz + dz, 3), centre=(round(ox, 3), round(oy, 3)))
+
+
+for _k in (0, 1):
+    for _lens, _prx in V2_LIGHTS:
+        _r = v2_headlight(lods[_k], _lens, _prx)
+        log.append('V2 headlight %s (LOD res %s): lens front z %s, back z %s, bulb proxy moved %+.3f m to z %s, bowl 5 quads'
+                   % (_prx, lods[_k].res, _r['front'], _r['back'], _r['bulb_dz'], _r['bulb_z']))
 # -------------------------------------------------------------------- 10b. instrument-cluster dial faces: own texture + planar UVs
 # The four dial FACES (flat discs carrying the scale) get their own texture forester_gauges_co.paa (1024x1024 atlas, four
 # 512x512 cells) and planar UVs in set 0 (face records AND the set-0 '#UVSet#' tag). Material/rvmat stay unchanged, faces stay
