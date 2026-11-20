@@ -819,6 +819,8 @@ class CfgModels
 				source="coolant";
 				selection="dial_temp";
 				axis="dial_temp_axis";
+				// coolant = fluid LEVEL (1.0 full / cold engine in test run 1), not temperature: full radiator stands mid-scale
+				maxValue=2;
 				angle1=1.5708;
 			};
 			class IndicatorFuel: IndicatorRPM

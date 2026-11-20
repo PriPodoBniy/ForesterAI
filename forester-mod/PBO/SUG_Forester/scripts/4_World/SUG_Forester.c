@@ -40,10 +40,12 @@ class SUG_Forester : CarScript
 		// Engine position in model space (Car.SetEnginePos, proto native, 3_game/vehicles/car.c).
 		// Script use: CarScript.HandleEngineSound() places the engine start / stop / failed-start sounds at
 		// GetEnginePos() ([C], inside #ifndef SERVER). Other native uses are not documented.
-		// Value = memory point ptcenginepos of forester.p3d (engine bay centre, front axle at z=-2.26).
+		// Value = memory point ptcenginepos of forester.p3d (engine bay centre). SIGN: the engine reports memory points with x and z
+		// negated relative to the p3d (test run 1: game z = -p3d z; front wheels, lights, vanilla Niva/Sedan all at +Z in game),
+		// so the p3d value (0, 1.29, -2.46) is "0 1.29 2.46" here. It was set to -2.46 (rear of the car) before.
 		// Was "0 1.0 -1.2" (behind the hood hinge, z=-1.30, i.e. at the dashboard).
 		// Vanilla for comparison: CivilianSedan "0 0.7 1.6", OffroadHatchback "0 0.7 1.2", Sedan_02 "0 0.7 -1.7".
-		SetEnginePos("0 1.29 -2.46");
+		SetEnginePos("0 1.29 2.46");
 
 		//! DEPRECATED (still declared in CarScript, kept like vanilla CivilianSedan)
 		m_CarHornShortSoundName = "CivilianSedan_Horn_Short_SoundSet";

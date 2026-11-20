@@ -44,6 +44,8 @@ class SUGTestRunner
 			if (m_Niva)
 				dBodyActive(m_Niva, ActiveState.ACTIVE);
 			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Report, 5000, false);
+			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.EngineProbeStart, 1500, false);
+			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.EngineProbeRead, 4000, false);
 		}
 		else
 		{
@@ -106,6 +108,8 @@ class SUGTestRunner
 			Print("SUGTEST: NIVA pos_driver " + m_Niva.GetMemoryPointPos("pos_driver") + " pos_codriver " + m_Niva.GetMemoryPointPos("pos_codriver") + " wheel_1_1_axis " + m_Niva.GetMemoryPointPos("wheel_1_1_axis") + " damper_land " + m_Niva.GetMemoryPointPos("wheel_1_1_damper_land") + " light_left " + m_Niva.GetMemoryPointPos("light_left"));
 		}
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.DamperProbe, 2000, false);
+		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SpeedProbeKick, 1000, false);
+		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SpeedProbeRead, 1700, false);
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Finish, 5000, false);
 	}
 
@@ -242,6 +246,34 @@ class SUGTestRunner
 	void DamperProbe3()
 	{
 		Print("SUGTEST: damperprobe phase " + m_Bare.GetAnimationPhase("damper_1_1") + " wheel_1_1 " + m_Bare.GetSelectionPositionMS("wheel_1_1") + " (expect Y +0.223 vs previous line)");
+	}
+
+	// ---- needle source normalisation probes (test run 1 left these open): start the engine, read rpm; give forward speed, read speed.
+	// Car.EngineStart / EngineIsOn / EngineGetRPM* / GetSpeedometer: car.c (vanilla mirror), Entity.GetAnimationPhase(string).
+	void EngineProbeStart()
+	{
+		if (m_Car)
+			m_Car.EngineStart();
+	}
+
+	void EngineProbeRead()
+	{
+		if (!m_Car)
+			return;
+		Print("SUGTEST: engineprobe on " + m_Car.EngineIsOn() + " rpm " + m_Car.EngineGetRPM() + " idle " + m_Car.EngineGetRPMIdle() + " min " + m_Car.EngineGetRPMMin() + " max " + m_Car.EngineGetRPMMax() + " redline " + m_Car.EngineGetRPMRedline() + " | phase rpm " + m_Car.GetAnimationPhase("rpm") + " coolant " + m_Car.GetAnimationPhase("coolant") + " fuel " + m_Car.GetAnimationPhase("fuel"));
+	}
+
+	void SpeedProbeKick()
+	{
+		if (m_Car)
+			SetVelocity(m_Car, m_Car.GetDirection() * 15);	// 15 m/s = 54 km/h along the car's own forward direction
+	}
+
+	void SpeedProbeRead()
+	{
+		if (!m_Car)
+			return;
+		Print("SUGTEST: speedprobe speedometer " + m_Car.GetSpeedometer() + " km/h, phase speed " + m_Car.GetAnimationPhase("speed") + " | forward dot velocity " + vector.Dot(GetVelocity(m_Car), m_Car.GetDirection()) + " m/s");
 	}
 
 	void Finish()
