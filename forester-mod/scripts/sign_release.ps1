@@ -19,7 +19,9 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $ModDir = (Resolve-Path $ModDir).Path
 New-Item -ItemType Directory -Force $KeyDir | Out-Null
 $KeyDir = (Resolve-Path $KeyDir).Path
-if ($KeyDir.StartsWith($repo, [System.StringComparison]::OrdinalIgnoreCase)) {
+# compare with a trailing separator: 'D:\ForesterAI-keys' must NOT count as inside 'D:\ForesterAI'
+$sep = [IO.Path]::DirectorySeparatorChar
+if (($KeyDir.TrimEnd('\', '/') + $sep).StartsWith(($repo.TrimEnd('\', '/') + $sep), [System.StringComparison]::OrdinalIgnoreCase)) {
     throw "KeyDir '$KeyDir' is inside the repository '$repo'. Put private keys outside the repo."
 }
 
