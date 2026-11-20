@@ -1,4 +1,4 @@
-﻿param([switch]$SkipAssets, [int]$MaxSeconds = 420)
+﻿param([switch]$SkipAssets, [switch]$SkipSounds, [int]$MaxSeconds = 420)
 $ErrorActionPreference = 'Continue'
 $tools = 'D:\ForesterAI\forester-mod\scripts\mlod-tools'
 $sc = 'D:\ForesterAI\forester-mod\build-assets'; New-Item -ItemType Directory -Force $sc | Out-Null
@@ -15,6 +15,8 @@ $ok = Select-String -Path 'D:\ForesterAI\forester-mod\build-ab.log' -Pattern 'Bu
 "build ok: $ok"
 if (-not $ok) { Get-Content 'D:\ForesterAI\forester-mod\build-ab.log' | Select-Object -Last 8; return }
 Copy-Item 'D:\ForesterAI\forester-mod\build-0.2\SUG_Forester.pbo' 'D:\ForesterAI\forester-mod\testmod\@SUG_Forester\Addons\' -Force
+# second addon: SUG_Forester_Sounds.pbo (engine/tyre loops), skip with -SkipSounds
+if (-not $SkipSounds) { & (Join-Path $PSScriptRoot 'build_sounds.ps1') -Python $py | Select-Object -Last 4 }
 Get-Process -Name DayZDiag_x64 -ErrorAction SilentlyContinue | Stop-Process -Force
 $prof = 'D:\ForesterAI\forester-mod\testprofile'
 Get-ChildItem $prof -File | ForEach-Object { Remove-Item $_.FullName -Force }

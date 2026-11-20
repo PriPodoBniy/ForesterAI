@@ -48,7 +48,13 @@ git fetch origin
 git checkout forester/model          # или любая другая forester/* или хаб
 powershell -File forester-mod\scripts\run_cycle.ps1     # assets -> config -> AddonBuilder -> DayZDiag тест
 ```
-`-SkipAssets`, если ветка не трогала модели. Для `forester/sounds` нужен ещё второй PBO, см. README в ветке.
+`-SkipAssets`, если ветка не трогала модели. Звуковой PBO собирается тем же скриптом (выключить: `-SkipSounds`).
+Текстуры из `textures-src/` перед этим перевести в PAA: `forester-mod\scripts\convert_textures.ps1`.
+
+**Что прислать координатору после прогона:** весь вывод `run_cycle.ps1` (строки `SUGTEST`), `script_*.log`,
+`error_*.log` и `*.RPT` из `forester-mod/testprofile/`. Тест печатает ответы на открытые вопросы сразу:
+`SUGTEST: dir NIVA ...` (куда смотрит перед: знак Z у `wheel_1_1_axis` Нивы), `sounds filter` / `MISSING soundset`,
+`nonai ...` (детали видны на кузове), `refill ...` (заправка), `damperprobe ...` (подвеска двигает колесо).
 
 ## Статус
 Обновляется координатором после каждого мержа. Подробные отчёты лежат в `docs/reports/<поток>.md` в ветке потока.

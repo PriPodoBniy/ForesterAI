@@ -69,6 +69,7 @@ class SUGTestRunner
 		Print("SUGTEST: health " + car.GetHealth("", ""));
 		Print("SUGTEST: fuel " + car.GetFluidFraction(CarFluid.FUEL));
 		Print("SUGTEST: pos " + car.GetPosition() + " ori " + car.GetOrientation());
+		ReportChecks();
 		SetVelocity(m_Car, "0 6 0");
 		SetVelocity(m_Bare, "0 6 0");
 		SetVelocity(m_Niva, "0 6 0");
@@ -87,7 +88,69 @@ class SUGTestRunner
 			m_Niva.SetAnimationPhase("DoorsDriver", 1);
 			Print("SUGTEST: NIVA pos_driver " + m_Niva.GetMemoryPointPos("pos_driver") + " pos_codriver " + m_Niva.GetMemoryPointPos("pos_codriver") + " wheel_1_1_axis " + m_Niva.GetMemoryPointPos("wheel_1_1_axis") + " damper_land " + m_Niva.GetMemoryPointPos("wheel_1_1_damper_land") + " light_left " + m_Niva.GetMemoryPointPos("light_left"));
 		}
+		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.DamperProbe, 2000, false);
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Finish, 5000, false);
+	}
+
+	// ---- 0.3 checks (one run answers the open questions; see docs/WORKSTREAMS.md) ----------------------------
+	void ReportChecks()
+	{
+		// 1. Forward direction: where does vanilla put its FRONT wheels (wheel_1_x) and engine? Compare the Z sign
+		//    with ours. Our front wheels are at z = -2.26. If the Niva's front axle has positive Z, DayZ forward is +Z.
+		Print("SUGTEST: dir FOREST dirWS " + m_Car.GetDirection() + " enginePos " + m_Car.GetEnginePos() + " wheel_1_1_axis " + m_Car.GetMemoryPointPos("wheel_1_1_axis") + " wheel_1_2_axis " + m_Car.GetMemoryPointPos("wheel_1_2_axis"));
+		if (m_Niva)
+		{
+			string nivaPts = "";
+			array<string> nivaNames = {"wheel_1_1_axis", "wheel_1_2_axis", "pos_driver", "light_left", "ptcexhaust_start"};
+			foreach (string nn : nivaNames)
+			{
+				if (m_Niva.MemoryPointExists(nn))
+					nivaPts += " " + nn + " " + m_Niva.GetMemoryPointPos(nn);
+				else
+					nivaPts += " " + nn + " MISSING";
+			}
+			Print("SUGTEST: dir NIVA dirWS " + m_Niva.GetDirection() + " enginePos " + m_Niva.GetEnginePos() + nivaPts);
+		}
+
+		// 2. Sound addon (SUG_Forester_Sounds): engine/tyre loops patched in and every soundset exists.
+		TStringArray sets = new TStringArray;
+		GetGame().ConfigGetTextArray("CfgVehicles SUG_Forester Sounds soundSetsFilter", sets);
+		Print("SUGTEST: sounds filter " + sets.Count() + " (0 = sound addon not loaded)");
+		foreach (string ss : sets)
+		{
+			if (!GetGame().ConfigIsExisting("CfgSoundSets " + ss))
+				Print("SUGTEST: MISSING soundset " + ss);
+		}
+
+		// 3. Proxy -> slot mapping (CfgNonAIVehicles): attached parts drawn on the body.
+		array<string> proxies = {"Proxyforester_wheel", "Proxyforester_door_1_1", "Proxyforester_hood", "Proxyforester_trunk"};
+		foreach (string px : proxies)
+			Print("SUGTEST: nonai " + px + " " + GetGame().ConfigIsExisting("CfgNonAIVehicles " + px));
+
+		// 4. Refuelling: refill memory point from the model, action component name and distance.
+		Print("SUGTEST: refill memPoint " + m_Car.MemoryPointExists("refill") + " posWS " + m_Car.GetRefillPointPosWS() + " carPos " + m_Car.GetPosition() + " comp '" + m_Car.GetActionCompNameFuel() + "' dist " + m_Car.GetActionDistanceFuel());
+	}
+
+	// Clean suspension test on the bare car (no wheels, so no wheel simulation overwrites the phase):
+	// damper phase 0 -> wait -> 1; wheel_1_1 must move up by 0.223 m in model Y (see docs/reports/model.md).
+	void DamperProbe()
+	{
+		if (!m_Bare)
+			return;
+		m_Bare.SetAnimationPhase("damper_1_1", 0);
+		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.DamperProbe2, 1000, false);
+	}
+
+	void DamperProbe2()
+	{
+		Print("SUGTEST: damperprobe phase " + m_Bare.GetAnimationPhase("damper_1_1") + " wheel_1_1 " + m_Bare.GetSelectionPositionMS("wheel_1_1"));
+		m_Bare.SetAnimationPhase("damper_1_1", 1);
+		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.DamperProbe3, 1000, false);
+	}
+
+	void DamperProbe3()
+	{
+		Print("SUGTEST: damperprobe phase " + m_Bare.GetAnimationPhase("damper_1_1") + " wheel_1_1 " + m_Bare.GetSelectionPositionMS("wheel_1_1") + " (expect Y +0.223 vs previous line)");
 	}
 
 	void Finish()
