@@ -536,7 +536,70 @@ for k, (x, y, z) in WHEELS.items():
     mlod.add_box(GEO, [k + '_damper_land'], x - 0.15, x + 0.15, y - 0.15, y + 0.15, z - 0.15, z + 0.15)
 ncomp = mlod.name_components(GEO)
 mlod.add_prop(GEO, 'autocenter', '0')
-log.append('geometry components: %d, mass kept 1350 (was %.0f)' % (ncomp, old_mass_total))
+
+# ---- centre of mass: #Mass# by physical role of every Geometry component (report: docs/reports/model.md, "Центр масс")
+# The old file carried all 1350 kg on two boxes (lower body + cabin box, 84.375 kg per point): centre of mass y 1.63 m above
+# the ground (track 2.456 m -> static stability factor 0.75, rolls in ordinary turns) and only 37 % of the weight on the front
+# axle. Every Geometry component is an 8-point box; a component's kg is spread equally over its points (the existing
+# convention: #Mass# is one float per point, the old file had 84.375 per point on 16 points), so the component's centre of
+# mass is the centre of its box. Model space: front = -Z, wheelbase midpoint z = 0 (axles z = -/+2.26), ground y = 0,
+# body symmetry plane x = -0.0127. Targets: CoM y 1.00 +- 0.10, z -0.22 +- 0.10 (~55 % on the front axle), x within 0.02 of -0.01.
+# MASS_KG = kg PER COMPONENT of the role (so 'hub' = 125 kg on each of the four hub boxes); the sum over all components must
+# be exactly MASS_TOTAL. Tune here. SUG_OLD_MASS=1 keeps the old two-box distribution (rollback).
+MASS_TOTAL = 1350.0
+MASS_KG = {
+    'chassis':      320.0,   # lower body box (floor, sills, subframes, exhaust, driveshafts), y 0.65-1.75, whole length
+    'engine':       230.0,   # engine + gearbox + front diff, front-low (over the front axle), y 1.09-1.64
+    'hub':          125.0,   # x4: axle / suspension / brakes / diff unsprung mass at wheel height y 0.59 (low on purpose:
+                             # the hubs and the tank are the only low boxes the geometry has, they pull the CoM down)
+    'fuel_tank':     45.0,   # tank + fuel, rear-low, y 0.69-1.09
+    'cabin':         85.0,   # upper body box over the passenger compartment (shell above the sills, glass frames, interior)
+    'bumper_front':  25.0,   # front bumper zone + radiator
+    'bumper_rear':   17.0,   # rear bumper zone + tailgate lower part
+    'fender':        12.0,   # x4: wing / wheel arch panels
+    'seat':          14.0,   # x4: seat structure
+    'window':         5.0,   # x2: windshield / rear window box
+    'light':          3.0,   # x2: headlight boxes
+    'roof':           8.0,   # roof panel, lightest, highest
+}
+# component -> role by its named selection (first match wins; the lower body box is in 'body' AND 'dmgZone_chassis')
+MASS_ROLE_BY_SEL = [
+    ('dmgZone_chassis', 'chassis'), ('dmgZone_engine', 'engine'), ('dmgZone_fuelTank', 'fuel_tank'),
+    ('dmgZone_front', 'bumper_front'), ('dmgZone_back', 'bumper_rear'), ('dmgZone_roof', 'roof'),
+    ('dmgZone_windowFront', 'window'), ('dmgZone_windowBack', 'window'),
+    ('dmgZone_lights_1_1', 'light'), ('dmgZone_lights_2_1', 'light'),
+    ('dmgZone_fender_1_1', 'fender'), ('dmgZone_fender_2_1', 'fender'), ('dmgZone_fender_1_2', 'fender'), ('dmgZone_fender_2_2', 'fender'),
+    ('seat_driver', 'seat'), ('seat_codriver', 'seat'), ('seat_cargo1', 'seat'), ('seat_cargo2', 'seat'),
+    ('wheel_1_1_damper_land', 'hub'), ('wheel_2_1_damper_land', 'hub'), ('wheel_1_2_damper_land', 'hub'), ('wheel_2_2_damper_land', 'hub'),
+    ('body', 'cabin'),
+]
+OLD_MASS = os.environ.get('SUG_OLD_MASS') == '1'
+if not OLD_MASS:
+    _mt = mlod.get_tag(GEO, '#Mass#')
+    _ms = [0.0] * len(GEO.pts)
+    _npts = len(GEO.pts)
+    _comp_roles = []
+    for _t in sorted([t for t in GEO.tags if t[1].startswith('Component')], key=lambda t: t[1]):
+        _cp = [i for i in range(_npts) if _t[2][i]]
+        _role = None
+        for _sn, _r in MASS_ROLE_BY_SEL:
+            _st = mlod.get_tag(GEO, _sn)
+            if _st and any(_st[2][i] for i in _cp):
+                _role = _r; break
+        assert _role, 'geometry component %s has no mass role' % _t[1]
+        for i in _cp:
+            _ms[i] = MASS_KG[_role] / len(_cp)
+        _comp_roles.append((_t[1], _role, MASS_KG[_role]))
+    _packed = struct.pack('<%df' % _npts, *_ms)
+    assert abs(sum(struct.unpack('<%df' % _npts, _packed)) - MASS_TOTAL) < 1e-3, 'mass total %r != %r' % (sum(_ms), MASS_TOTAL)
+    if _mt:
+        _mt[2][:] = _packed
+    else:
+        GEO.tags.insert(len(GEO.tags) - 1, [1, '#Mass#', bytearray(_packed)])
+    # (the model is lifted / shifted to its final position LATER, so the CoM is read from the finished p3d, not printed here)
+    log.append('geometry components: %d, mass redistributed by role to %.1f kg, roles %s' % (ncomp, sum(_ms), _comp_roles))
+else:
+    log.append('geometry components: %d, mass kept 1350 (was %.0f), SUG_OLD_MASS=1' % (ncomp, old_mass_total))
 VG = copy.deepcopy(GEO); VG.res = 6e15
 FG = copy.deepcopy(GEO); FG.res = 7e15
 for _L in (VG, FG):   # mass belongs to the Geometry LOD only (a second #Mass# makes binarize drop it)
