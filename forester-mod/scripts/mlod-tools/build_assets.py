@@ -367,12 +367,16 @@ mp('carcargoaccess', (-0.001, 0.0, 5.432))
 mp('pos_fuel', (-1.416, -0.073, 5.051))
 mp('refill', (-1.416, -0.073, 5.051))   # vanilla Transport fuel filler point = same position as pos_fuel (model workstream, 2nd pass)
 mp('ptcexhaust_start', (0.713, -1.195, 6.199)); mp('ptcexhaust_end', (0.713, -1.175, 6.346))
-mp('light_left', (1.112, -0.407, -1.165));  mp('light_left_dir', (1.112, -0.407, -1.665))
-mp('light_right', (-1.078, -0.407, -1.165)); mp('light_right_dir', (-1.078, -0.407, -1.665))
+# points audit 7.4: the beam direction point is 0.5 m ahead of the lamp and tilted 5 deg DOWN (Land Rover 5 deg, TrailTester 13)
+LIGHT_DIR_DROP = 0.5 * math.tan(math.radians(5.0))
+mp('light_left', (1.112, -0.407, -1.165));  mp('light_left_dir', (1.112, -0.407 - LIGHT_DIR_DROP, -1.665))
+mp('light_right', (-1.078, -0.407, -1.165)); mp('light_right_dir', (-1.078, -0.407 - LIGHT_DIR_DROP, -1.665))
 mp('light_reverse', (0.0, -0.2, 6.3))
 mp('pos_carhorn', (0.0, -0.45, -1.0))
 mp('ptcenginepos', (0.0, -0.40, -0.1)); mp('ptccoolantpos', (0.0, -0.30, -0.4))
-mp('ptcdustpos', (0.0, WHEEL_CY - WHEEL_R, 2.4))
+# points audit 7.4: dust used to start on the ground under the body centre (z 2.4 pre-translate); now 0.24 forward
+# of light_reverse (the rear bumper, z 6.3), 0.05 above the ground, centred. Pre-scale units like the neighbouring points.
+mp('ptcdustpos', (0.0, WHEEL_CY - WHEEL_R + 0.05, 6.3 - 0.24))
 mp('drown_engine', (0.0, -0.9, 0.2))
 for k, (x, y, z) in WHEELS.items():
     out_sign = 1 if x > 0 else -1
@@ -457,6 +461,10 @@ def add_proxy(L, path, idx, pos, up=(0, 1, 0), dr=(0, 0, 1), sels=()):
         mlod.new_selection(L, s, faces=[f])
 
 
+RADIATOR_POS = (0.0, -0.55, -0.95)     # pre-translate units; shared by the Visual LOD and View/Fire Geometry proxies
+BATTERY_POS = (-0.75, -0.30, 0.40)
+
+
 def add_all_proxies(L):
     for k, pos in WHEELS.items():
         rot = pos[0] > 0
@@ -466,8 +474,8 @@ def add_all_proxies(L):
         add_proxy(L, '\\SUG_Forester\\vehicles\\forester_%s' % key, 1, item_centers[key],
                   sels=[bone, slot, slot.lower()])
     add_proxy(L, '\\dz\\vehicles\\wheeled\\offroadhatchback\\proxy\\nivaengine', 1, (0.0, -0.45, -0.20), dr=(0, 0, -1), sels=['engine'])
-    add_proxy(L, '\\dz\\vehicles\\parts\\battery_car', 1, (-0.75, -0.30, 0.40), up=(0, 0.999, -0.035), dr=(1, 0, 0), sels=['battery'])
-    add_proxy(L, '\\dz\\vehicles\\parts\\radiator_car', 1, (0.0, -0.55, -0.95), dr=(0, 0, -1), sels=['radiator'])
+    add_proxy(L, '\\dz\\vehicles\\parts\\battery_car', 1, BATTERY_POS, up=(0, 0.999, -0.035), dr=(1, 0, 0), sels=['battery'])
+    add_proxy(L, '\\dz\\vehicles\\parts\\radiator_car', 1, RADIATOR_POS, dr=(0, 0, -1), sels=['radiator'])
     add_proxy(L, '\\dz\\vehicles\\parts\\sparkplug', 1, (0.25, -0.20, -0.20), sels=['sparkplug'])
     add_proxy(L, '\\dz\\vehicles\\parts\\replacement_headlight', 1, (1.112, -0.407, -1.165), up=(0, 0, -1), dr=(0, 1, 0), sels=['Reflector_1_1'])
     add_proxy(L, '\\dz\\vehicles\\parts\\replacement_headlight', 2, (-1.078, -0.407, -1.165), up=(0, 0, -1), dr=(0, 1, 0), sels=['Reflector_2_1'])
@@ -994,6 +1002,10 @@ def add_geom_proxies(L):
                   dr=(0, 0, -1) if pos[0] > 0 else (0, 0, 1), sels=[k, SLOT_WHEEL[k]])
     for key, (slot, bone, src) in SLOT.items():
         add_proxy(L, '\\SUG_Forester\\vehicles\\forester_%s' % key, 1, item_centers[key], sels=[bone, slot])
+    # points audit 7.1: the part proxies radiator_car / battery_car at the SAME place and orientation as in the Visual LOD
+    # (add_all_proxies): the fill actions (coolant) and the cursor need them in View + Fire Geometry (as Land Rover / TrailTester)
+    add_proxy(L, '\\dz\\vehicles\\parts\\radiator_car', 1, RADIATOR_POS, dr=(0, 0, -1), sels=['radiator'])
+    add_proxy(L, '\\dz\\vehicles\\parts\\battery_car', 1, BATTERY_POS, up=(0, 0.999, -0.035), dr=(1, 0, 0), sels=['battery'])
     add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_driver', 1, drv, sels=['crewDriver'])
     add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_cargo', 1, codriver_pos, sels=['crewCoDriver'])
     add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_cargo', 2, cargo1_pos, sels=['crewCargo1'])
@@ -1014,6 +1026,12 @@ for _L in (GEO, VG, FG):
     assert _z is not None and any(_z[2])
     mlod.new_selection(_L, 'refill')
     mlod.get_tag(_L, 'refill')[2][:] = _z[2]
+# points audit 7.1: 'carradiator' (oil / brake fluid fill, carscript.c:2270-2287) = the engine box component dmgZone_engine, in the
+# View Geometry only (Land Rover / TrailTester: carradiator is only there). Faces and points copied 1:1, nothing else changes.
+_z = mlod.get_tag(VG, 'dmgZone_engine')
+assert _z is not None and any(_z[2])
+mlod.new_selection(VG, 'carradiator')
+mlod.get_tag(VG, 'carradiator')[2][:] = _z[2]
 lods[2], lods[4], lods[5] = GEO, VG, FG
 
 # Land Contact LOD: ground contact points = bottom of the wheels (the engine places / drops the vehicle by them)
@@ -1636,6 +1654,114 @@ for _role, _sel in DIAL_SEL.items():
     mp(_sel + '_axis', tuple(_p0), tuple(_p1))
     log.append('axis %s_axis (Memory LOD): (%.4f, %.4f, %.4f) -> (%.4f, %.4f, %.4f), direction (%.4f, %.4f, %.4f) toward the driver, '
                'at the %s centre' % ((_sel,) + tuple(_p0) + tuple(_p1) + tuple(_fr['n']) + (DIAL_AXIS_AT,)))
+
+# -------------------------------------------------------------------- 10d. steering wheel: selection drivewheel + memory axis (points audit 7.2)
+# The steering wheel = the welded component of interior faces classified 'steer' by texgen.interior_classes (0.6..0.9 wide,
+# < 0.45 deep, > 0.5 tall, above y 1.1, > 500 faces); exactly one such component, STEER_FACES faces (measured). Its faces
+# go into the selection drivewheel in both visual LODs (inside body, like dial_*). Memory LOD: drivewheel_axis = the fitted
+# circle's centre and a second point DRIVEWHEEL_AXIS_LEN toward the dashboard (against the driver-ward normal), so the axis
+# points at the dashboard like Land Rover / TrailTester. Everything is computed from the FINAL (RHD: mirrored) faces.
+# Pre-scale units: block 12 scales the axis with the model (its length does not matter, only the direction).
+STEER_FACES = 940
+DRIVEWHEEL_AXIS_LEN = 0.02
+
+
+def steer_faces(L):
+    faces = [fi for fi in range(len(L.faces)) if 'interior' in L.faces[fi]['mat'] and L.faces[fi]['tex']]
+    par = {}
+
+    def find(a):
+        while par.setdefault(a, a) != a:
+            par[a] = par[par[a]]
+            a = par[a]
+        return a
+    key = {}
+    for fi in faces:
+        f = L.faces[fi]
+        ks = [tuple(round(c, 3) for c in L.pts[v[0]][:3]) for v in f['verts'][:f['nv']]]
+        key[fi] = ks[0]
+        r_ = find(ks[0])
+        for k in ks[1:]:
+            par[find(k)] = r_
+    comp = {}
+    for fi in faces:
+        comp.setdefault(find(key[fi]), []).append(fi)
+    out = []
+    for l in comp.values():
+        pts = [L.pts[v[0]] for fi in l for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+        lo = [min(p[k] for p in pts) for k in range(3)]
+        hi = [max(p[k] for p in pts) for k in range(3)]
+        w = [hi[k] - lo[k] for k in range(3)]
+        if 0.6 < w[0] < 0.9 and w[2] < 0.45 and w[1] > 0.5 and lo[1] > 1.1 and len(l) > 500:
+            out.append(sorted(l))
+    return out
+
+
+def smallest_axis(pts3):
+    """Direction of the smallest variance of a point cloud (cyclic Jacobi on the 3x3 covariance)."""
+    n_ = float(len(pts3))
+    m = [sum(p[i] for p in pts3) / n_ for i in range(3)]
+    A = [[sum((p[i] - m[i]) * (p[j] - m[j]) for p in pts3) / n_ for j in range(3)] for i in range(3)]
+    V = [[1.0 if i == j else 0.0 for j in range(3)] for i in range(3)]
+    for _ in range(60):
+        off = abs(A[0][1]) + abs(A[0][2]) + abs(A[1][2])
+        if off < 1e-18:
+            break
+        for p_, q_ in ((0, 1), (0, 2), (1, 2)):
+            if abs(A[p_][q_]) < 1e-30:
+                continue
+            th = 0.5 * math.atan2(2 * A[p_][q_], A[q_][q_] - A[p_][p_])
+            c_, s_ = math.cos(th), math.sin(th)
+            for k in range(3):
+                a_, b_ = A[k][p_], A[k][q_]
+                A[k][p_], A[k][q_] = c_ * a_ - s_ * b_, s_ * a_ + c_ * b_
+            for k in range(3):
+                a_, b_ = A[p_][k], A[q_][k]
+                A[p_][k], A[q_][k] = c_ * a_ - s_ * b_, s_ * a_ + c_ * b_
+            for k in range(3):
+                a_, b_ = V[k][p_], V[k][q_]
+                V[k][p_], V[k][q_] = c_ * a_ - s_ * b_, s_ * a_ + c_ * b_
+    i_min = min(range(3), key=lambda i: A[i][i])
+    return [V[k][i_min] for k in range(3)], m
+
+
+def steer_frame(L, fl):
+    """-> centre (3D, circle fit in the wheel plane), normal toward the driver (+Z side), radius."""
+    pts3 = [L.pts[i][:3] for i in sorted(set(v[0] for fi in fl for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]))]
+    n, m = smallest_axis(pts3)
+    if n[2] < 0:
+        n = [-x for x in n]
+    r = [-1.0, 0.0, 0.0]
+    d = sum(r[i] * n[i] for i in range(3)); r = [r[i] - d * n[i] for i in range(3)]
+    ln = math.sqrt(sum(x * x for x in r)); r = [x / ln for x in r]
+    up = [n[1] * r[2] - n[2] * r[1], n[2] * r[0] - n[0] * r[2], n[0] * r[1] - n[1] * r[0]]
+    if up[1] < 0:
+        up = [-x for x in up]
+    pl = [(sum((p[i] - m[i]) * r[i] for i in range(3)), sum((p[i] - m[i]) * up[i] for i in range(3))) for p in pts3]
+    cu, cv, rad = kasa_fit(pl)
+    return [m[i] + cu * r[i] + cv * up[i] for i in range(3)], n, rad
+
+
+STEER = {}
+for _L in (lods[0], lods[1]):
+    _comps = steer_faces(_L)
+    assert len(_comps) == 1 and len(_comps[0]) == STEER_FACES, [len(c) for c in _comps]
+    _fl = _comps[0]
+    _own = set(v[0] for fi in _fl for v in _L.faces[fi]['verts'][:_L.faces[fi]['nv']])
+    _fs = set(_fl)
+    for _fi, _f in enumerate(_L.faces):       # the selection moves points: no wheel point may belong to another face
+        if _fi not in _fs:
+            for _v in _f['verts'][:_f['nv']]:
+                assert _v[0] not in _own, ('steering wheel point %d also used by face %d' % (_v[0], _fi))
+    mlod.new_selection(_L, 'drivewheel', faces=_fl)
+    STEER[_L.res] = steer_frame(_L, _fl)
+    log.append('steering wheel -> selection drivewheel (LOD res %s): %d faces, circle centre (%.4f, %.4f, %.4f) radius %.4f, normal (%.4f, %.4f, %.4f)'
+               % ((_L.res, len(_fl)) + tuple(STEER[_L.res][0]) + (STEER[_L.res][2],) + tuple(STEER[_L.res][1])))
+(_c0, _n0, _r0), (_c1, _n1, _r1) = STEER[lods[0].res], STEER[lods[1].res]
+assert max(abs(_c0[i] - _c1[i]) for i in range(3)) < 1e-6        # both visual LODs carry the same wheel
+_a1 = [_c0[i] - DRIVEWHEEL_AXIS_LEN * _n0[i] for i in range(3)]
+mp('drivewheel_axis', tuple(_c0), tuple(_a1))
+log.append('axis drivewheel_axis (Memory LOD): (%.4f, %.4f, %.4f) -> (%.4f, %.4f, %.4f), toward the dashboard' % (tuple(_c0) + tuple(_a1)))
 
 mlod.write(lods, os.path.join(OUT, 'forester_rhd.p3d' if RHD else 'forester.p3d'))
 

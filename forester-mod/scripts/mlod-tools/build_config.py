@@ -378,14 +378,17 @@ for k, (en, ru) in STRTAB.items():
 open(os.path.join(OUT, 'stringtable.csv'), 'w', encoding='utf-8-sig').write(hdr + rows)
 
 # ---- CfgSlots ------------------------------------------------------------------------------------------
+# selection= of the door/hood/trunk slots (points audit 7.3): the selection that carries the slot's proxy, as the reference
+# mods (Land Rover, TrailTester, Expansion) write it. Vanilla scripts read a slot's selection only for wheels
+# (carscript.c:623-662); the effect of the rest is engine-native and NOT verified. No doors[] on purpose.
 slots = ''
 for sl, disp, icon, sel in [
-        ('SUGForester_DriverDoors', 'STR_SUGForester_Door', 'doorfront', None),
-        ('SUGForester_CoDriverDoors', 'STR_SUGForester_Door', 'doorfront', None),
-        ('SUGForester_Cargo1Doors', 'STR_SUGForester_Door', 'doorrear', None),
-        ('SUGForester_Cargo2Doors', 'STR_SUGForester_Door', 'doorrear', None),
-        ('SUGForester_Hood', 'STR_SUGForester_Hood', 'hood', None),
-        ('SUGForester_Trunk', 'STR_SUGForester_Trunk', 'trunk', None),
+        ('SUGForester_DriverDoors', 'STR_SUGForester_Door', 'doorfront', 'doors_driver'),
+        ('SUGForester_CoDriverDoors', 'STR_SUGForester_Door', 'doorfront', 'doors_codriver'),
+        ('SUGForester_Cargo1Doors', 'STR_SUGForester_Door', 'doorrear', 'doors_cargo1'),
+        ('SUGForester_Cargo2Doors', 'STR_SUGForester_Door', 'doorrear', 'doors_cargo2'),
+        ('SUGForester_Hood', 'STR_SUGForester_Hood', 'hood', 'doors_hood'),
+        ('SUGForester_Trunk', 'STR_SUGForester_Trunk', 'trunk', 'doors_trunk'),
         ('SUGForester_Wheel_1_1', 'STR_SUGForester_Wheel', 'wheel', 'wheel_1_1'),
         ('SUGForester_Wheel_1_2', 'STR_SUGForester_Wheel', 'wheel', 'wheel_1_2'),
         ('SUGForester_Wheel_2_1', 'STR_SUGForester_Wheel', 'wheel', 'wheel_2_1'),
@@ -680,7 +683,8 @@ class CfgSkeletons
 			"dial_rpm","",
 			"dial_speed","",
 			"dial_temp","",
-			"dial_fuel",""
+			"dial_fuel","",
+			"drivewheel",""
 		};
 	};
 };
@@ -874,6 +878,21 @@ class CfgModels
 				selection="dial_fuel";
 				axis="dial_fuel_axis";
 				angle1=-1.5708;
+			};
+			// Steering wheel (points audit 7.2): selection drivewheel (build_assets.py block 10d) and memory axis drivewheel_axis,
+			// same animation as Land Rover model.cfg:172-183 / TrailTester :206-216. The axis points toward the dashboard.
+			// If the wheel turns the wrong way in game, negate angle0/angle1 here (the RHD model.cfg comes from this template).
+			class drivewheel
+			{
+				type="rotation";
+				source="steeringwheel";
+				selection="drivewheel";
+				axis="drivewheel_axis";
+				memory=1;
+				minValue=-1;
+				maxValue=1;
+				angle0=3.1415927;
+				angle1=-3.1415927;
 			};
 		};
 	};

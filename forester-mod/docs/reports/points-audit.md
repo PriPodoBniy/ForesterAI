@@ -394,3 +394,28 @@ python3 -I forester-mod/scripts/p3d_points.py <model.p3d> <out.json>   # LOD, Me
 Скрипты скачивались с `cdn.jsdelivr.net/gh/BohemiaInteractive/DayZ-Script-Diff@master/scripts/...`, p3d LR и TT с `raw.githubusercontent.com`
 (`Nehr_ChisPBacon/vehicle/land rover defender/land_rover_defender.p3d`; `TrailTester/vehicles/trailtester/trailtester.p3d`, прокси в `.../proxy/`,
 имена файлов строчными). Чужие файлы в репозиторий не коммитились.
+
+## 10. Внедрено (ветка `forester/pointsfix`, [офлайн], в игре не проверено)
+
+Координаты пересчитаны под реальный размер (`SCALE` 0.558591, кузов поднят на 0.0442): позиции берутся в `build_assets.py` из тех же
+переменных, что у соседей (до масштаба), числа раздела 7 не набирались.
+
+| пункт | что сделано | где |
+|---|---|---|
+| 7.1 радиатор/АКБ | прокси `radiator_car.001` (селекция `radiator`) и `battery_car.001` (`battery`) в View и Fire Geometry, позиция и ориентация как в Visual LOD (`RADIATOR_POS`, `BATTERY_POS`); `carradiator` в View Geometry копией компонента `dmgZone_engine` | `build_assets.py`, `add_geom_proxies`, после блока `refill` |
+| 7.1 расстояния | замер в собранной модели: передний бампер z -2.09, `refill` (-0.79; 0.93; 1.50), `ptcCoolantPos` (0; 0.80; -1.54). Охлаждайка 1.3-1.75 м от точки: ванильных 2.0 хватает. Масло меряет от `refill` до игрока у капота 3.4-4.75 м: `GetActionDistanceOil()` = 5.0 (ваниль 2.0, `carscript.c:2275`). Тормозная меряет от начала координат (`actionfillbrakes.c:45-48`, через `GetActionDistanceFuel`, не `GetActionDistanceBrakes`) 2.8-3.1 м: `GetActionDistanceFuel()` 1.5 -> 3.2 | `SUG_Forester.c` [S+C]; в лог `SUGTEST: gameplay` добавлены oilDist и coolantDist |
+| 7.2 руль | селекция `drivewheel` = 940 граней компонента классификатора «steer» в обоих визуальных LOD (внутри `body`); ось `drivewheel_axis` = центр МНК-круга и точка на 2 см к щитку (до масштаба). Центр LHD y 1.6685 до масштаба = отчёт 1.624 + подъём 0.0442; RHD x -0.760 | `build_assets.py`, блок 10d; `model.cfg` (шаблон `build_config.py`, оба закоммиченных) |
+| 7.3 слоты | `selection=` у шести слотов дверей/капота/багажника; `doors[]` не добавлялся | `build_config.py`, `config.cpp` |
+| 7.4 | `ptcDustPos` под задним бампером (z на 0.24 впереди `light_reverse`, на 0.05 над землёй); `light_left_dir`/`light_right_dir` на 5 градусов вниз; остальное из 7.4 пропущено | `build_assets.py` |
+| раздел 6 | диапазон `steering_hub_*` не менялся; проба `SUGTEST: steerprobe` (`Car.SetSteering`/`GetSteering`, `GetAnimationPhase` для `turnFrontLeft/Right`, `steeringwheel`) | `testmission/.../init.c` |
+
+Проверки: `check_mod.py` (добавлены `radiator`/`battery`/`carradiator` в View/Fire, `drivewheel`, `drivewheel_axis`, анимация `steeringwheel`, существование `selection=` слотов),
+`rhd_check.py` (940 граней, ось к щитку, зеркало LHD/RHD), `check_sounds.py`; две пересборки LHD и `--rhd` побайтно равны.
+
+Что проверить в игре:
+1. Открыть капот, навестись на радиатор: появляются действия долива охлаждающей жидкости; на двигатель: масло и тормозная жидкость, стоя перед бампером на 0.7-1 м и сбоку у моторного отсека; наведение на АКБ.
+2. Заправка по-прежнему только при наведении на `refill`.
+3. Руль поворачивается вместе с колёсами (LHD и RHD); если в обратную сторону, поменять знак `angle0/angle1` анимации `drivewheel` в шаблоне.
+4. Строка `steerprobe read` в RPT: `turnFront*` около +-1 значит нормированный источник; иначе поправить `steering_hub_*`.
+5. Пыль идёт из-под заднего бампера, а не из центра; луч фар слегка вниз.
+6. Слоты дверей, капота, багажника работают как раньше (`selection=` движок читает нативно).

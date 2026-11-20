@@ -334,6 +334,30 @@ for role, sel, nfaces in DIAL_SEL:
     if abs(needle_off[('LHD', role)] - needle_off[('RHD', role)]) > 5e-4:
         err('needle %s sits differently on its dial in RHD (%+.4f vs LHD %+.4f)' % (sel, needle_off[('RHD', role)], needle_off[('LHD', role)]))
 
+# ---- steering wheel: selection drivewheel + memory axis (build_assets.py block 10d, points audit 7.2) ---------------
+# 940 faces in both visual LODs, axis = fitted circle centre + a second point toward the dashboard (-Z side); in RHD the wheel is
+# mirrored with the cabin, so the axis start mirrors about the plane x = RC.
+STEER_FACES = 940
+dw_ax = {}
+for tag, MODEL in (('LHD', A), ('RHD', B)):
+    for li in (0, 1):
+        n_ = len(mlod.sel_faces(MODEL[li], 'drivewheel'))
+        if n_ != STEER_FACES:
+            err('%s LOD %d: selection drivewheel has %d faces, expected %d' % (tag, li, n_, STEER_FACES))
+    ax = [MODEL[mem].pts[q] for q in mlod.sel_points(MODEL[mem], 'drivewheel_axis')]
+    if len(ax) != 2:
+        err('%s: drivewheel_axis has %d points' % (tag, len(ax)))
+        continue
+    d = [ax[1][k] - ax[0][k] for k in range(3)]
+    ln = math.sqrt(sum(x * x for x in d))
+    if ln < 1e-3 or d[2] > -0.8 * ln or abs(d[0]) > 1e-3 * ln:
+        err('%s: drivewheel_axis does not point toward the dashboard (-Z): %s' % (tag, [round(x, 5) for x in d]))
+    dw_ax[tag] = ax[0]
+    print('drivewheel: %s %d faces, axis start (%.4f, %.4f, %.4f) len %.4f' % (tag, STEER_FACES, ax[0][0], ax[0][1], ax[0][2], ln))
+if len(dw_ax) == 2:
+    if abs((dw_ax['LHD'][0] + dw_ax['RHD'][0]) / 2.0 - RC) > 2e-3 or max(abs(dw_ax['LHD'][k] - dw_ax['RHD'][k]) for k in (1, 2)) > 1e-4:
+        err('drivewheel_axis in RHD is not the LHD axis mirrored about x=%.4f: %s vs %s' % (RC, dw_ax['LHD'], dw_ax['RHD']))
+
 # ---- positions --------------------------------------------------------------------------------------
 print('memory (LHD -> RHD), mirror plane c=%.4f:' % RC)
 names = sorted({t[1] for t in B[mem].tags if mlod.is_selection(t[1])})
@@ -346,7 +370,7 @@ for n in names:
 # The LHD model now has seat_con_* too (coordinator fix: without them nobody can get in): the rear ones are identical,
 # only the front pair swaps sides. Older LHD models without seat_con_* show all four as changed.
 # dial_*_axis (needle axes) legitimately move with the mirrored dials: they are checked in the needles section above.
-diff = [n for n in diff if not re.match(r'dial_\w+_axis$', n)]
+diff = [n for n in diff if not re.match(r'dial_\w+_axis$', n) and n != 'drivewheel_axis']   # drivewheel_axis: checked above
 if sorted(diff) not in (sorted(['pos_driver', 'pos_driver_dir', 'pos_codriver', 'pos_codriver_dir',
                                 'seat_con_1_1', 'seat_con_2_1']),
                         sorted(['pos_driver', 'pos_driver_dir', 'pos_codriver', 'pos_codriver_dir',

@@ -40,36 +40,42 @@ class CfgSlots
 	{
 		name="SUGForester_DriverDoors";
 		displayName="#STR_SUGForester_Door";
+		selection="doors_driver";
 		ghostIcon="set:dayz_inventory image:doorfront";
 	};
 	class Slot_SUGForester_CoDriverDoors
 	{
 		name="SUGForester_CoDriverDoors";
 		displayName="#STR_SUGForester_Door";
+		selection="doors_codriver";
 		ghostIcon="set:dayz_inventory image:doorfront";
 	};
 	class Slot_SUGForester_Cargo1Doors
 	{
 		name="SUGForester_Cargo1Doors";
 		displayName="#STR_SUGForester_Door";
+		selection="doors_cargo1";
 		ghostIcon="set:dayz_inventory image:doorrear";
 	};
 	class Slot_SUGForester_Cargo2Doors
 	{
 		name="SUGForester_Cargo2Doors";
 		displayName="#STR_SUGForester_Door";
+		selection="doors_cargo2";
 		ghostIcon="set:dayz_inventory image:doorrear";
 	};
 	class Slot_SUGForester_Hood
 	{
 		name="SUGForester_Hood";
 		displayName="#STR_SUGForester_Hood";
+		selection="doors_hood";
 		ghostIcon="set:dayz_inventory image:hood";
 	};
 	class Slot_SUGForester_Trunk
 	{
 		name="SUGForester_Trunk";
 		displayName="#STR_SUGForester_Trunk";
+		selection="doors_trunk";
 		ghostIcon="set:dayz_inventory image:trunk";
 	};
 	class Slot_SUGForester_Wheel_1_1

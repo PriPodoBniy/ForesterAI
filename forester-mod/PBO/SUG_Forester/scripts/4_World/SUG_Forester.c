@@ -83,7 +83,7 @@ class SUG_Forester : CarScript
 		// Diagnostics for the owner's DayZDiag test run (scripts/run_cycle.ps1 greps SUGTEST lines).
 		// Only compiled in diag builds; does nothing in retail.
 		Print("SUGTEST: gameplay enginePos " + GetEnginePos() + " gears " + GetGearCount() + " redline " + EngineGetRPMRedline());
-		Print("SUGTEST: gameplay refill memPoint " + MemoryPointExists("refill") + " pos_fuel " + MemoryPointExists("pos_fuel") + " fuelComp '" + GetActionCompNameFuel() + "' fuelDist " + GetActionDistanceFuel());
+		Print("SUGTEST: gameplay refill memPoint " + MemoryPointExists("refill") + " pos_fuel " + MemoryPointExists("pos_fuel") + " fuelComp '" + GetActionCompNameFuel() + "' fuelDist " + GetActionDistanceFuel() + " oilDist " + GetActionDistanceOil() + " coolantDist " + GetActionDistanceCoolant());
 		#endif
 	}
 
@@ -480,17 +480,36 @@ class SUG_Forester : CarScript
 		return m_SUGFuelCompName;
 	}
 
-	// Vanilla 1.5 m (Transport) / 2.0 m (CarScript coolant) are measured from the memory point to the player's
+	// Vanilla 1.5 m (Transport, transport.c:467) / 2.0 m (CarScript coolant) are measured from the memory point to the player's
 	// feet. Real-size model: pos_fuel 0.93 m above ground, ptcCoolantPos 0.80 m -> the vanilla values again (they were x1.8 =
-	// 2.7 / 3.6 for the 1.8x model). (ActionFillBrakes also reads GetActionDistanceFuel as distance to the car origin.)
+	// 2.7 / 3.6 for the 1.8x model). BUT ActionFillBrakes also reads GetActionDistanceFuel() as the distance to the CAR ORIGIN
+	// (actionfillbrakes.c:45-48), which at the open hood is 2.8 .. 3.1 m (see the block below) -> 3.2 m (points audit 7.1, [S+C]).
 	override float GetActionDistanceFuel()
 	{
-		return 1.5;
+		return 3.2;
 	}
 
 	override float GetActionDistanceCoolant()
 	{
 		return 2.0;
+	}
+
+	// ---- fluids at the open hood (points audit 7.1, [S+C]; distances measured in the REAL-SIZE model, metres) -------
+	// Model: front bumper at z -2.09, refill point (-0.79; 0.93; +1.50), ptcCoolantPos (0; 0.80; -1.54), radiator/engine box at
+	// z -1.85 / -1.65..-0.87. The player stands at the open hood: in front of the bumper (0.7 .. 1.0 m ahead) or beside the engine bay.
+	//  - coolant: ActionFillCoolant (4_world/.../vehicles/actionfillcoolant.c:80-82) measures from ptcCoolantPos: 1.3 .. 1.75 m
+	//    in those spots -> vanilla CarScript.GetActionDistanceCoolant() = 2.0 (carscript.c:2265) is enough, kept above.
+	//  - oil: ActionFillOil (actionfilloil.c:55-57) measures from GetRefillPointPosWS() = the fuel filler at the REAR right
+	//    fender, to the player: 3.4 .. 4.75 m in those spots -> vanilla 2.0 (carscript.c:2275) is far too small. 5.0 covers them;
+	//    it is not a hole for fuel: refuelling is a separate action that also needs the cursor on the "refill" component.
+	//  - brake fluid: ActionFillBrakes (actionfillbrakes.c:45-48) measures from the CAR ORIGIN (ground under the middle of the
+	//    wheelbase) to the player with GetActionDistanceFuel() (not GetActionDistanceBrakes(), carscript.c:2285, which that
+	//    action never reads): 2.8 m (0.7 m ahead of the bumper) .. 3.1 m (1.0 m ahead). The vanilla 1.5 m (actionfillfuel.c:60-62 uses
+	//    the same getter for the filler) is too small for that, so the shared getter is raised to 3.2 above.
+	//    Fuel is only loosened from 1.5 to 3.2 m around the filler; it still needs the cursor on the "refill" component.
+	override float GetActionDistanceOil()
+	{
+		return 5.0;
 	}
 
 	// [S] creates entities (debug spawn / test mission)
