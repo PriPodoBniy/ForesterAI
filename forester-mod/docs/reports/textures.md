@@ -72,7 +72,32 @@
 (по умолчанию пишет в `forester-mod/textures-src`, ~5 минут на чистом Python; Blender-python тоже подойдёт).
 Вывод детерминированный (свой хеш-шум, без `random`).
 
-SIZES_TABLE
+| Файл | Размер | Вес PNG |
+|---|---|---|
+| `forester_paint_co.png` | 2048x2048 | 444.9 KB |
+| `forester_paint_nohq.png` | 2048x2048 | 343.4 KB |
+| `forester_paint_smdi.png` | 1024x1024 | 72.3 KB |
+| `forester_paint_damage_co.png` | 1024x1024 | 432.2 KB |
+| `forester_paint_destruct_co.png` | 1024x1024 | 524.7 KB |
+| `forester_tyre_co.png` | 1024x1024 | 71.4 KB |
+| `forester_tyre_nohq.png` | 1024x1024 | 37.7 KB |
+| `forester_tyre_smdi.png` | 512x512 | 6.2 KB |
+| `forester_rim_co.png` | 512x512 | 14.9 KB |
+| `forester_rim_nohq.png` | 128x128 | 0.2 KB |
+| `forester_rim_smdi.png` | 512x512 | 11.1 KB |
+| `forester_chassis_co.png` | 256x256 | 8.4 KB |
+| `forester_chassis_nohq.png` | 256x256 | 58.8 KB |
+| `forester_chassis_smdi.png` | 64x64 | 0.1 KB |
+| `forester_chassis_destruct_co.png` | 256x256 | 11.7 KB |
+| `forester_interior_co.png` | 256x256 | 10.4 KB |
+| `forester_interior_nohq.png` | 256x256 | 134.4 KB |
+| `forester_interior_smdi.png` | 64x64 | 0.1 KB |
+| `forester_interior_as.png` | 64x64 | 0.1 KB |
+| `forester_glass_ca.png` | 64x64 | 0.2 KB |
+| `forester_glass_smdi.png` | 64x64 | 0.1 KB |
+| `forester_glass_destruct_ca.png` | 512x512 | 85.0 KB |
+
+Шасси, салон и стекло маленькие и почти однотонные: на момент генерации их UV set 0 был вырожден (см. раздел 1). В хабе это уже исправлено (ветка model, коммит f1e60d9), так что их можно перегенерировать нормальными.
 
 Цвета (sRGB, приблизительно - фото не сэмплировались, скачивать изображения нельзя):
 406 Light Silver Met. (176,179,181), 47A Black Diamond Pearl (29,30,34), 51E Pure White (234,234,229),
