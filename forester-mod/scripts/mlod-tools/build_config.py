@@ -568,6 +568,12 @@ open(os.path.join(OUT, 'config.cpp'), 'w', encoding='utf-8').write(cfg)
 print('config.cpp written (%d bytes)' % len(cfg))
 
 # ---- rvmats --------------------------------------------------------------------------------------------
+# paint gloss preset (visual fix): specular / power of the three paint rvmats come from paint_gloss.py, the same table texgen.py uses
+# for forester_paint_smdi.png. python build_config.py <dir> --paint-gloss low|mid|high  (or env SUG_PAINT_GLOSS), default mid.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paint_gloss
+PG = paint_gloss.PRESETS[paint_gloss.name_from(sys.argv[2:])]
+PG_DMG, PG_DES = paint_gloss.damaged(PG)
 D = os.path.join(OUT, 'data')
 os.makedirs(D, exist_ok=True)
 UVT = '\tclass uvTransform\n\t{\n\t\taside[]={1,0,0};\n\t\tup[]={0,1,0};\n\t\tdir[]={0,0,1};\n\t\tpos[]={0,0,0};\n\t};\n'
@@ -598,9 +604,9 @@ def rvmat(name, nohq, smdi, as_=None, col=None, spec=(0.35, 0.35, 0.35, 1), powe
 
 
 W = 'SUG_Forester\\data\\'
-rvmat('forester_paint', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', spec=(0.55, 0.55, 0.6, 1), power=240)
-rvmat('forester_paint_damage', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', col=W + 'forester_paint_damage_co.paa', spec=(0.3, 0.3, 0.3, 1), power=120)
-rvmat('forester_paint_destruct', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', col=W + 'forester_paint_destruct_co.paa', spec=(0.1, 0.1, 0.1, 1), power=40)
+rvmat('forester_paint', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', spec=PG['spec'] + (1,), power=PG['power'])   # was 0.55,0.55,0.6 / 240
+rvmat('forester_paint_damage', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', col=W + 'forester_paint_damage_co.paa', spec=PG_DMG['spec'] + (1,), power=PG_DMG['power'])   # was 0.3 / 120
+rvmat('forester_paint_destruct', W + 'forester_paint_nohq.paa', W + 'forester_paint_smdi.paa', col=W + 'forester_paint_destruct_co.paa', spec=PG_DES['spec'] + (1,), power=PG_DES['power'])   # was 0.1 / 40
 rvmat('forester_chassis', W + 'forester_chassis_nohq.paa', W + 'forester_chassis_smdi.paa', spec=(0.2, 0.2, 0.2, 1), power=60)
 rvmat('forester_chassis_damage', W + 'forester_chassis_nohq.paa', W + 'forester_chassis_smdi.paa', spec=(0.15, 0.15, 0.15, 1), power=40)
 rvmat('forester_chassis_destruct', W + 'forester_chassis_nohq.paa', W + 'forester_chassis_smdi.paa', col=W + 'forester_chassis_destruct_co.paa', spec=(0.05, 0.05, 0.05, 1), power=20)
