@@ -353,6 +353,15 @@ def load_scene():
         return None
     lods = mlod.parse(body_path)
     B = lods[0]
+    # every threshold in this file (gaps, seals, belt line, lamp zones, interior classifier, tyre/rim radii) is in PRE-SCALE
+    # model units. The committed models are scaled to real size (build_assets.py SCALE 0.5586): baking from them silently
+    # produces wrong maps. Bake from an unscaled build instead (UVs are identical).
+    _ys = sorted(pt[1] for pt in B.pts)              # 98th percentile: proxy triangles are NOT scaled and stick out
+    _ymax = _ys[int(len(_ys) * 0.98)] if _ys else 0.0
+    if _ymax < 2.0:
+        sys.exit('texgen: %s looks real-size scaled (top y %.2f m < 2.0). Build unscaled models and point texgen at them:\n'
+                 '  SUG_NO_SCALE=1 python3 -I scripts/mlod-tools/build_assets.py scripts/mlod-tools/fbx_data.json <tmp>\n'
+                 '  SUG_TEXGEN_VEH=<tmp> python3 -I scripts/mlod-tools/texgen.py <out> ...' % (body_path, _ymax))
     zones = {}
     for z in LAMP_ZONES:
         for fi in mlod.sel_faces(B, z):
@@ -787,7 +796,13 @@ def paint_destruct_co(G):
 # =====================================================================================================
 # wheel: tyre + rim baked from forester_wheel.p3d (local frame: axle = X, outer face towards -X)
 # =====================================================================================================
-TYRE_R = 0.589
+TYRE_R = 0.589          # tyre radius the tread/sidewall/rim thresholds below were written for (FBX wheel)
+WHEEL_RK = [1.0]        # measured tyre radius / TYRE_R (build_assets stretches the wheel radially to 0.6332); set by wheel_gbuf
+
+
+def _wheel_rk(S):
+    rs = [math.hypot(v[1], v[2]) for m, t in S['wheel'] if m == 'forester_tyre' for v in t.P]
+    return (max(rs) / TYRE_R) if rs else 1.0
 
 
 def _tread(x, th):
@@ -810,6 +825,7 @@ def _tread(x, th):
 
 def wheel_gbuf(S, mat, N):
     tris = [t for m, t in S['wheel'] if m == mat]
+    WHEEL_RK[0] = _wheel_rk(S)
     G = bake(tris, N)
     dilate(G, 4)
     return G
@@ -824,7 +840,7 @@ def tyre_textures(G):
         if not G.mask[i]:
             continue
         x, y, z = G.x[i], G.y[i], G.z[i]
-        r = math.sqrt(y * y + z * z)
+        r = math.sqrt(y * y + z * z) / WHEEL_RK[0]
         th = math.atan2(z, y)
         n = fbm2(th * 40.0, x * 40.0, 3, 2)
         if abs(G.nx[i]) < 0.6 and r > TYRE_R - 0.06:          # tread
@@ -857,6 +873,7 @@ def rim_textures(G):
         if not G.mask[i]:
             continue
         x, y, z = G.x[i], G.y[i], G.z[i]
+        y, z = y / WHEEL_RK[0], z / WHEEL_RK[0]
         r = math.sqrt(y * y + z * z)
         depth = smooth(x0 + 0.04, x0 + 0.22, x)                # 0 at the outer face, 1 deep in the barrel
         c = lerp3((184, 188, 194), (62, 64, 68), depth * 0.85)
