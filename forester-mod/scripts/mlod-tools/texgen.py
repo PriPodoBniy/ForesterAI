@@ -44,6 +44,7 @@ MOD = os.path.normpath(os.path.join(HERE, '..', '..'))          # forester-mod
 VEH = os.environ.get('SUG_TEXGEN_VEH') or os.path.join(MOD, 'PBO', 'SUG_Forester', 'vehicles')
 sys.path.insert(0, HERE)
 import paint_gloss                       # paint gloss presets (shared with build_config.py), see paint_gloss.py
+import doorcard_layout as DCL            # door-card / closing-panel region of the interior atlas (shared with build_assets.py)
 PAINT_GLOSS = paint_gloss.name_from(sys.argv[1:] if __name__ == '__main__' else ())   # 'mid' default; --paint-gloss low|high, env SUG_PAINT_GLOSS
 
 # =====================================================================================================
@@ -302,6 +303,19 @@ def _is_grille(P):
 ITEMS = ['door_1_1', 'door_2_1', 'door_1_2', 'door_2_2', 'hood', 'trunk']
 
 
+def _reversed_twins(L, faces):
+    """Faces whose point indices are the reversed cycle of an EARLIER face (the inner-shell twins) -> set."""
+    seen, out = set(), set()
+    for fi in faces:
+        ids = tuple(v[0] for v in L.faces[fi]['verts'][:L.faces[fi]['nv']])
+        rv = tuple(reversed(ids))
+        if min(rv[j:] + rv[:j] for j in range(len(rv))) in seen:
+            out.add(fi)
+        else:
+            seen.add(min(ids[j:] + ids[:j] for j in range(len(ids))))
+    return out
+
+
 def interior_classes(L, faces):
     """Classify the interior mesh by welded connected components (bounding boxes, model units):
          seat    : tall component (y range >= 1.2, top < 2.0) ~1 m deep, 0.6..3 m wide (front seats, rear bench)
@@ -381,11 +395,17 @@ def load_scene():
         # the headlight reflector bowls (build_assets V2) are chassis-material faces with a procedural colour texture and no UV:
         # they must not enter any atlas bake (zero-area UV islands) nor the panel-gap edge list (their open rim is no panel gap)
         real = [fi for fi in faces if L.faces[fi]['tex'] and not (L.faces[fi]['tex'].startswith('#(') and 'forester_chassis' in L.faces[fi]['mat'])]
+        # interior workstream: reversed twins (inner shells, build_assets I1/I2) carry the same UVs as their originals ->
+        # left out of every bake, edge list and preview (a twin would turn each panel-gap edge into a shared edge)
+        tw = _reversed_twins(L, real)
+        real = [fi for fi in real if fi not in tw]
         icls, dash = {}, set()
         if name == 'body':
             icls = interior_classes(L, [fi for fi in real if 'interior' in L.faces[fi]['mat']])
             dash = set(mlod.sel_faces(L, 'light_dashboard'))
-        gaps += _boundary_segments(L, real, off)
+        # door cards / closing panels (door-card UV region) are no panels: their outlines are no panel gaps
+        gaps += _boundary_segments(L, [fi for fi in real if not ('forester_interior' in L.faces[fi]['mat'] and
+                                                                 all(DCL.in_region(v[2], v[3]) for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]))], off)
         glass = [fi for fi in real if 'glass' in L.faces[fi]['mat']]
         seals += _boundary_segments(L, glass, off)
         for fi in real:
@@ -395,7 +415,13 @@ def load_scene():
             itag = None
             if mat == 'forester_interior':
                 itag = 'cluster' if fi in dash else icls.get(fi)
+            in_dc = mat == 'forester_interior' and all(DCL.in_region(v[2], v[3]) for v in f['verts'][:f['nv']])
             for uv, P, n in _face_tris(L, f, off):
+                if in_dc:                   # door cards / closing panels: painted procedurally in UV space (doorcard_*)
+                    t = Tri(uv, P, n, name, None)
+                    render.append((mat, t))
+                    occl.append(t)
+                    continue
                 if tag in ('light_left', 'light_right') and (n[2] > -0.4 or (P[0][1] + P[1][1] + P[2][1]) / 3.0 < 1.15):
                     tag = None          # the zone box also catches bumper top + bezel: lens = forward faces above y 1.15
                 if name == 'body' and tag is None and _is_grille(P):
@@ -408,8 +434,12 @@ def load_scene():
                     chassis.append(t)
                 elif mat == 'forester_interior':
                     t.tag = itag
-                    interior.append(t)
                     occl.append(t)
+                    # only faces on the interior atlas itself: the dial faces (forester_gauges_co, own planar UVs over the
+                    # whole 0..1 square) and the needles (procedural colour) share the material but not the texture;
+                    # baking them overwrote the seats/dashboard with four dial-sized discs (interior workstream fix)
+                    if f['tex'].lower().endswith('forester_interior_co.paa'):
+                        interior.append(t)
                 elif mat == 'forester_glass':
                     glass_t.append(t)
                 if name.startswith('door') and mat in ('forester_paint', 'forester_glass'):
@@ -1150,8 +1180,142 @@ def interior_as(G, occ):
     return img
 
 
+# ---- door cards / closing panels (interior workstream): painted in UV space into doorcard_layout.REGION ------------
+DC_CARD_LEN = {'card_front': 1.75, 'card_rear': 1.45}    # model units along the card that one tile width spans (approx.)
+
+
+def _dc_band(y):
+    for name, lo, hi in DCL.CARD_BANDS:
+        if lo <= y < hi:
+            return name
+    return 'lower'
+
+
+def _dc_texel(tile, fu, fv):
+    """-> (rgb, height -1..1, (specular, gloss), ambient 0..1) of the door-card region at tile fraction (fu, fv)."""
+    C = DCL.COL
+    if tile.startswith('card_'):
+        y = DCL.CARD_Y_TOP - fv * (DCL.CARD_Y_TOP - DCL.CARD_Y_BOT)
+        a = fu * DC_CARD_LEN[tile]
+        band = _dc_band(y)
+        c = C[band]
+        k = 1.0 + 0.10 * (fbm2(a * 9.0, y * 9.0, 301, 2) - 0.5)
+        h = 0.35 * fbm2(a * 60.0, y * 60.0, 303, 2) - 0.17                 # moulded grain
+        if band == 'insert':
+            w = _weave(a, y, 0.02)
+            k *= 1.0 + 0.05 * w
+            h = 0.5 * _weave(a, y, 0.04)
+            for edge in (1.17, 1.48):                                      # seam + dashed stitching along the insert edges
+                d = abs(y - edge)
+                if d < 0.005:
+                    k *= 0.62
+                    h = -0.8
+                elif 0.010 < d < 0.0145 and int(a / 0.012) % 2 == 0:
+                    k *= 1.22
+                    h = 0.4
+        elif band == 'kick':
+            k *= 0.9 + 0.2 * _h(int(a * 300), int(y * 300), 0, 307)          # scuffs
+        elif band == 'cap':
+            h *= 0.4
+        for edge in (1.735, 0.70):                                         # moulded grooves between the bands
+            if abs(y - edge) < 0.004:
+                k *= 0.7
+                h = -0.7
+        if fu < 0.012 or fu > 0.988:                                       # card ends: slightly darker (shut edge)
+            k *= 0.85
+        amb = 1.0
+        if 1.20 < y < 1.27:
+            amb = 0.80                                                     # under the armrest
+        elif 0.76 < y < 0.96:
+            amb = 0.86                                                     # inside / behind the map pocket
+        elif y < 0.70:
+            amb = 0.85
+        amb *= 0.9 + 0.1 * smooth(0.6, 1.2, y)
+        sp = DCL.SPEC[band]
+        return (c[0] * k, c[1] * k, c[2] * k), h, sp, amb
+    if tile == 'grille':
+        dx, dy = fu * 2.0 - 1.0, fv * 2.0 - 1.0
+        r = math.sqrt(dx * dx + dy * dy)
+        if r > 0.86 or r < 0.13:                                           # rim / centre badge: smooth plastic
+            c = C['grille']
+            k = 1.08 if r > 0.86 else 1.15
+            return (c[0] * k, c[1] * k, c[2] * k), (0.6 if r > 0.86 else 0.4), DCL.SPEC['plastic'], 1.0
+        p = 0.075                                                          # hexagonal hole pattern
+        row = int(math.floor(dy / (p * 0.866) + 0.5))
+        off = 0.5 * p if row % 2 else 0.0
+        cx = math.floor((dx - off) / p + 0.5) * p + off
+        cy = row * p * 0.866
+        if math.hypot(dx - cx, dy - cy) < 0.026:
+            c = C['grille_hole']
+            return c, -1.0, (10, 15), 0.55
+        c = C['grille']
+        return c, 0.2, DCL.SPEC['grille'], 0.9
+    c = C[tile]
+    if tile == 'carpet':
+        k = 0.88 + 0.24 * _h(int(fu * 400), int(fv * 400), 0, 311)
+        h = 0.5 * fbm2(fu * 40.0, fv * 40.0, 313, 2) - 0.25
+    elif tile == 'liner':
+        k = 0.9 + 0.2 * fbm2(fu * 14.0, fv * 14.0, 317, 2)
+        h = 0.6 * fbm2(fu * 30.0, fv * 30.0, 319, 2) - 0.3
+    elif tile in ('switch', 'handle', 'bezel'):
+        k = 0.97 + 0.06 * fbm2(fu * 6.0, fv * 6.0, 323, 1)
+        h = 0.0
+    else:                                                                  # plastic, pocket, armrest: grain
+        k = 0.94 + 0.12 * fbm2(fu * 20.0, fv * 20.0, 329, 2)
+        h = 0.35 * fbm2(fu * 45.0, fv * 45.0, 331, 2) - 0.17
+    return (c[0] * k, c[1] * k, c[2] * k), h, DCL.SPEC[tile], (0.92 if tile in ('pocket', 'liner', 'bezel') else 1.0)
+
+
+def _dc_tiles(N):
+    """-> [(tile, x0, y0, x1, y1)] integer pixel rectangles of every tile at atlas size N."""
+    out = []
+    for name in sorted(DCL.TILES):
+        u0, v0, u1, v1 = DCL.TILES[name]
+        out.append((name, int(round(u0 * N)), int(round(v0 * N)), int(round(u1 * N)), int(round(v1 * N))))
+    return out
+
+
+def doorcard_overlay(co=None, nohq=None, smdi=None, amb=None):
+    """Paint the door-card region into the interior maps (each at its own size; in place). Returns the number of texels."""
+    n = 0
+    for img, what in ((co, 'co'), (smdi, 'smdi'), (amb, 'as')):
+        if img is None:
+            continue
+        N = img.w
+        for name, x0, y0, x1, y1 in _dc_tiles(N):
+            for py in range(y0, y1):
+                for px in range(x0, x1):
+                    c, h, sp, am = _dc_texel(name, (px + 0.5 - x0) / (x1 - x0), (py + 0.5 - y0) / (y1 - y0))
+                    i = py * N + px
+                    if what == 'co':
+                        img.p[0][i], img.p[1][i], img.p[2][i] = c
+                    elif what == 'smdi':
+                        img.p[0][i], img.p[1][i], img.p[2][i] = 255.0, float(sp[0]), float(sp[1])
+                    else:
+                        v = 255.0 * am
+                        img.p[0][i] = img.p[1][i] = img.p[2][i] = v
+                    n += 1
+    if nohq is not None:
+        N = nohq.w
+        for name, x0, y0, x1, y1 in _dc_tiles(N):
+            w, hh = x1 - x0, y1 - y0
+            H = [[_dc_texel(name, (px + 0.5) / w, (py + 0.5) / hh)[1] for px in range(w)] for py in range(hh)]
+            st = 0.6
+            for py in range(hh):
+                for px in range(w):
+                    dx = (H[py][min(w - 1, px + 1)] - H[py][max(0, px - 1)]) * st
+                    dy = (H[min(hh - 1, py + 1)][px] - H[max(0, py - 1)][px]) * st
+                    ln = math.sqrt(dx * dx + dy * dy + 1.0)
+                    i = (y0 + py) * N + x0 + px
+                    nohq.p[0][i] = (-dx / ln * 0.5 + 0.5) * 255.0
+                    nohq.p[1][i] = (-dy / ln * 0.5 + 0.5) * 255.0
+                    nohq.p[2][i] = (1.0 / ln * 0.5 + 0.5) * 255.0
+                    n += 1
+    return n
+
+
 # ---- glass --------------------------------------------------------------------------------------------
-FRIT_SOLID = 0.05          # solid black band width (model units, ~3 cm real)
+FRIT_SOLID = 0.05         # solid black band width (model units, ~3 cm real)
 FRIT_FADE = 0.14           # the band ends in a dot-matrix fade up to this distance from the glass edge
 FRIT_PITCH = 6             # dot pitch in texels
 GLASS_TINT = (50, 62, 64)
@@ -1591,6 +1755,30 @@ VIEWS = {
 # =====================================================================================================
 # main
 # =====================================================================================================
+def bake_interior(S, save):
+    """Interior maps: colour 2048, normal/smdi/ambient shadow 1024 (+ the door-card region painted in UV space)."""
+    st = {}
+    print('baking interior ...')
+    Gi = bake(S['interior'], 2048, tagmap=INT_TAGS, stats=st)
+    print('  interior: coverage %.1f%%, texel %.4f model units, UV overlaps: %s' % (st['coverage'] * 100, st['texel'], st['overlap'] or 'none'))
+    dilate(Gi, 16)
+    co = interior_co(Gi)
+    print('  door-card region: %d texels painted' % doorcard_overlay(co=co))
+    save('forester_interior_co', co)
+    del Gi
+    Gi1 = bake(S['interior'], 1024, tagmap=INT_TAGS)
+    dilate(Gi1, 8)
+    nohq, smdi = interior_nohq_smdi(Gi1)
+    doorcard_overlay(nohq=nohq, smdi=smdi)
+    save('forester_interior_nohq', nohq)
+    save('forester_interior_smdi', downsample(smdi, 2))
+    print('ambient shadow ...')
+    amb = interior_as(Gi1, voxelise(S['occluders']))
+    doorcard_overlay(amb=amb)
+    save('forester_interior_as', amb)
+    del Gi1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('out', nargs='?', default=os.path.join(MOD, 'textures-src'))
@@ -1603,6 +1791,7 @@ def main(argv=None):
     ap.add_argument('--paint-only', action='store_true', help='bake only the five paint maps (co, nohq, smdi, damage, destruct) + their thumbnails, exit')
     ap.add_argument('--smdi-only', action='store_true', help='bake only forester_paint_smdi.png (1024 bake, the fastest way to try a gloss preset), exit')
     ap.add_argument('--variants', action='store_true', help='also render a preview of every colour scheme')
+    ap.add_argument('--interior-only', action='store_true', help='bake only the four interior maps (co, nohq, smdi, as, door-card region included) + their thumbnails, exit')
     a = ap.parse_args(argv)
     global GLOSS
     if a.paint_gloss:
@@ -1617,7 +1806,7 @@ def main(argv=None):
         n = write_png(os.path.join(out, name + '.png'), img)
         print('  %-34s %4dx%-4d %7.1f KB' % (name + '.png', img.w, img.h, n / 1024.0))
 
-    if not (a.paint_only or a.smdi_only):
+    if not (a.paint_only or a.smdi_only or a.interior_only):
         print('instrument dials ...')
         save('forester_gauges_co', gauges_atlas())
     if a.gauges_only:
@@ -1631,6 +1820,14 @@ def main(argv=None):
     if S is None:
         sys.exit('forester.p3d not found - the paint is baked from the model')
     print('  paint tris %d, panel-gap segments %d, glass-seal segments %d' % (len(S['paint']), len(S['gaps']), len(S['seals'])))
+    if a.interior_only:
+        bake_interior(S, save)
+        if not a.no_previews:
+            pv = os.path.join(out, 'previews')
+            os.makedirs(pv, exist_ok=True)
+            for name, img in written.items():
+                write_png(os.path.join(pv, name + '.png'), thumb(img, min(512, img.w)))
+        return
     if a.smdi_only:
         print('baking paint G-buffer %d^2 (smdi only) ...' % (a.paint_size // 2))
         G2 = bake(S['paint'], a.paint_size // 2, S['gaps'], S['seals'], TAG_IDS)
@@ -1682,20 +1879,7 @@ def main(argv=None):
     save('forester_chassis_smdi', downsample(smdi, 2))
     save('forester_chassis_destruct_co', chassis_textures(Gc_, burnt=True)[0])
     # ---- interior: colour 2048, normal/smdi/ambient shadow 1024
-    print('baking interior ...')
-    Gi = bake(S['interior'], 2048, tagmap=INT_TAGS, stats=st)
-    print('  interior: coverage %.1f%%, texel %.4f model units, UV overlaps: %s' % (st['coverage'] * 100, st['texel'], st['overlap'] or 'none'))
-    dilate(Gi, 16)
-    save('forester_interior_co', interior_co(Gi))
-    del Gi
-    Gi1 = bake(S['interior'], 1024, tagmap=INT_TAGS)
-    dilate(Gi1, 8)
-    nohq, smdi = interior_nohq_smdi(Gi1)
-    save('forester_interior_nohq', nohq)
-    save('forester_interior_smdi', downsample(smdi, 2))
-    print('ambient shadow ...')
-    save('forester_interior_as', interior_as(Gi1, voxelise(S['occluders'])))
-    del Gi1
+    bake_interior(S, save)
     # ---- glass (alpha = opacity)
     print('baking glass ...')
     Gg = bake(S['glass'], 1024, seals=S['seals'], seal_reach=FRIT_FADE + 0.02, stats=st)
