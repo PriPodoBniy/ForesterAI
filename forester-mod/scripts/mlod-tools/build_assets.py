@@ -527,6 +527,128 @@ lods[1].res = 2.0
 # -------------------------------------------------------------------- 10. global translation, write
 for L in lods:
     mlod.translate(L, 0.0, DY, DZ)
+# -------------------------------------------------------------------- 10b. instrument-cluster dial faces: own texture + planar UVs
+# The four dial FACES (flat discs carrying the scale) get their own texture forester_gauges_co.paa (1024x1024 atlas, four
+# 512x512 cells) and planar UVs in set 0 (face records AND the set-0 '#UVSet#' tag). Material/rvmat stay unchanged, faces stay
+# in 'light_dashboard'. Each dial is stacked from 4 connected components of that selection: face = triangle fan (30/31 faces,
+# planar disc, deepest), bezel front = 64/66-face annulus 6 mm in front of the face, plus two cylinder walls; only the
+# fan is remapped (the bezel keeps forester_interior_co).
+# ATLAS CONTRACT (the texture agent draws to it; image row 0 = v 0 = top, no v flip anywhere in the pipeline: texgen.py
+# rasterises v straight to rows, the wheel UVs are converted 1-v from Blender, so p3d v is "down"):
+#   tachometer = top-left cell (origin 0,0), speedometer = top-right (0.5,0), temperature = bottom-left (0,0.5),
+#   fuel = bottom-right (0.5,0.5); dial centre = cell origin + (0.25,0.25); face radius -> 0.2344 (240 px of 512).
+#   u grows to the driver's right (model -X), v grows DOWN the dial (toward -Y projected on the dial plane).
+GAUGE_TEX = P + 'forester_gauges_co.paa'
+GAUGE_R_UV = 0.2344
+GAUGE_CELL = {'tacho': (0.0, 0.0), 'speedo': (0.5, 0.0), 'temp': (0.0, 0.5), 'fuel': (0.5, 0.5)}
+
+
+def gauge_faces(L):
+    """-> {dial name: [face index, ...]} : the 30/31-triangle planar fans of 'light_dashboard' (dial faces)."""
+    dash_ = mlod.sel_faces(L, 'light_dashboard')
+    par_ = {}
+
+    def fnd(a):
+        while par_.setdefault(a, a) != a:
+            par_[a] = par_[par_[a]]; a = par_[a]
+        return a
+    for fi in dash_:
+        vs = [v[0] for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+        for v in vs[1:]:
+            par_[fnd(v)] = fnd(vs[0])
+    comps_ = {}
+    for fi in dash_:
+        comps_.setdefault(fnd(L.faces[fi]['verts'][0][0]), []).append(fi)
+    fans = []
+    for fl in comps_.values():
+        if len(fl) not in (30, 31):
+            continue
+        ps = [L.pts[v[0]] for fi in fl for v in L.faces[fi]['verts'][:3]]
+        ext = max(max(p[0] for p in ps) - min(p[0] for p in ps), max(p[1] for p in ps) - min(p[1] for p in ps))
+        if ext > 0.04:
+            fans.append((sum(p[0] for p in ps) / len(ps), ext, fl))
+    assert len(fans) == 4, len(fans)
+    big = sorted([f for f in fans if f[1] > 0.1], key=lambda f: -f[0])     # larger x = driver's left
+    small = sorted([f for f in fans if f[1] <= 0.1], key=lambda f: -f[0])
+    assert len(big) == 2 and len(small) == 2
+    return {'tacho': big[0][2], 'speedo': big[1][2], 'temp': small[0][2], 'fuel': small[1][2]}
+
+
+def gauge_uv(L, fl, cell):
+    """Planar UV for one dial face component; returns ((u0, v0, u1, v1) bbox, in-plane radius)."""
+    pids = sorted(set(v[0] for fi in fl for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]))
+    p3 = [L.pts[i][:3] for i in pids]
+    f0 = [L.pts[v[0]][:3] for v in L.faces[fl[0]]['verts'][:3]]
+    a = [f0[1][i] - f0[0][i] for i in range(3)]; b = [f0[2][i] - f0[0][i] for i in range(3)]
+    n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    ln = math.sqrt(sum(x * x for x in n)); n = [x / ln for x in n]
+    if n[2] < 0:
+        n = [-x for x in n]                    # the face looks toward the driver (+Z side); stored normals point inwards
+    r = [-1.0, 0.0, 0.0]
+    d = sum(r[i] * n[i] for i in range(3)); r = [r[i] - d * n[i] for i in range(3)]
+    ln = math.sqrt(sum(x * x for x in r)); r = [x / ln for x in r]
+    up = [n[1] * r[2] - n[2] * r[1], n[2] * r[0] - n[0] * r[2], n[0] * r[1] - n[1] * r[0]]
+    if up[1] < 0:
+        up = [-x for x in up]
+    c0 = [sum(p[i] for p in p3) / len(p3) for i in range(3)]
+    pl = [(sum((p[i] - c0[i]) * r[i] for i in range(3)), sum((p[i] - c0[i]) * up[i] for i in range(3))) for p in p3]
+    # least-squares circle fit (Kasa) through the rim vertices -> centre and radius from the face's own geometry
+    n_ = len(pl)
+    sx = sum(x for x, y in pl); sy = sum(y for x, y in pl)
+    sxx = sum(x * x for x, y in pl); syy = sum(y * y for x, y in pl); sxy = sum(x * y for x, y in pl)
+    sz = sum(x * x + y * y for x, y in pl)
+    sxz = sum(x * (x * x + y * y) for x, y in pl); syz = sum(y * (x * x + y * y) for x, y in pl)
+    A = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n_]]; B = [sxz, syz, sz]
+
+    def det3(m):
+        return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+    D = det3(A)
+    sol = []
+    for k in range(3):
+        M = [row[:] for row in A]
+        for i in range(3):
+            M[i][k] = B[i]
+        sol.append(det3(M) / D)
+    cu, cv = sol[0] / 2, sol[1] / 2
+    rad = math.sqrt(sol[2] + cu * cu + cv * cv)
+    k = GAUGE_R_UV / rad
+    idx = {pid: (x, y) for pid, (x, y) in zip(pids, pl)}
+    box = [9.0, 9.0, -9.0, -9.0]
+    for fi in fl:
+        f = L.faces[fi]
+        f['tex'] = GAUGE_TEX
+        for q in range(f['nv']):
+            x, y = idx[f['verts'][q][0]]
+            u = cell[0] + 0.25 + (x - cu) * k
+            v = cell[1] + 0.25 - (y - cv) * k      # v grows down
+            f['verts'][q][2] = u; f['verts'][q][3] = v
+            box = [min(box[0], u), min(box[1], v), max(box[2], u), max(box[3], v)]
+    return box, rad
+
+
+def apply_gauge_uvs(L):
+    faces_ = gauge_faces(L)
+    for name, fl in faces_.items():
+        box, rad = gauge_uv(L, fl, GAUGE_CELL[name])
+        log.append('gauge %s (LOD res %s): %d faces, in-plane radius %.4f m, UV bbox u %.4f..%.4f v %.4f..%.4f'
+                   % (name, L.res, len(fl), rad, box[0], box[2], box[1], box[3]))
+    # rewrite the set-0 #UVSet# tag from the face records (u32 set index, then per face per vertex f32 u, v)
+    t0 = None
+    for t in L.tags:
+        if t[1] == '#UVSet#' and struct.unpack_from('<I', t[2], 0)[0] == 0:
+            t0 = t
+    assert t0 is not None
+    o = 4
+    for f in L.faces:
+        for q in range(f['nv']):
+            struct.pack_into('<ff', t0[2], o, f['verts'][q][2], f['verts'][q][3]); o += 8
+    assert o == len(t0[2])
+
+
+for _L in (lods[0], lods[1]):
+    apply_gauge_uvs(_L)
+
 mlod.write(lods, os.path.join(OUT, 'forester.p3d'))
 
 # item models: translate item centres into the lifted frame is NOT needed (items are local);
