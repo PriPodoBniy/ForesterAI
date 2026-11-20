@@ -394,7 +394,9 @@ def load_scene():
         if name == 'body':
             icls = interior_classes(L, [fi for fi in real if 'interior' in L.faces[fi]['mat']])
             dash = set(mlod.sel_faces(L, 'light_dashboard'))
-        gaps += _boundary_segments(L, real, off)
+        # door cards / closing panels (door-card UV region) are no panels: their outlines are no panel gaps
+        gaps += _boundary_segments(L, [fi for fi in real if not ('forester_interior' in L.faces[fi]['mat'] and
+                                                                 all(DCL.in_region(v[2], v[3]) for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]))], off)
         glass = [fi for fi in real if 'glass' in L.faces[fi]['mat']]
         seals += _boundary_segments(L, glass, off)
         for fi in real:
@@ -423,8 +425,12 @@ def load_scene():
                     chassis.append(t)
                 elif mat == 'forester_interior':
                     t.tag = itag
-                    interior.append(t)
                     occl.append(t)
+                    # only faces on the interior atlas itself: the dial faces (forester_gauges_co, own planar UVs over the
+                    # whole 0..1 square) and the needles (procedural colour) share the material but not the texture;
+                    # baking them overwrote the seats/dashboard with four dial-sized discs (interior workstream fix)
+                    if f['tex'].lower().endswith('forester_interior_co.paa'):
+                        interior.append(t)
                 elif mat == 'forester_glass':
                     glass_t.append(t)
                 if name.startswith('door') and mat in ('forester_paint', 'forester_glass'):

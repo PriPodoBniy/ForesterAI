@@ -276,6 +276,12 @@ for L in (R0, R1):
         mlod.new_selection(L, sel, faces=faces)
 
 # -------------------------------------------------------------------- 4. item models (doors, hood, trunk)
+if INTERIOR:
+    # I0: the door-card region of the interior atlas (doorcard_layout.REGION) must be free in the source UVs
+    _ru = IB.region_users(R1, MATS['Interior'][0])
+    assert not _ru, ('source interior faces use the door-card UV region', _ru[:10])
+    log.append('I0 door-card UV region (u0, v0, u1, v1) %s: no source interior face overlaps it'
+               % (tuple(round(x, 4) for x in IB.DCL.REGION),))
 CFG_PROP = 'CarDoors'
 item_centers = {}
 

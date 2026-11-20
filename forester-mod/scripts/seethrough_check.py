@@ -3,6 +3,8 @@
 Usage:
     python seethrough_check.py [--veh DIR] [--rhd FILE] [--views all|ext|int] [--res 360] [--img OUTDIR] [--json FILE]
     python seethrough_check.py --render OUTDIR [--tex DIR] [--tag before]   # textured perspective renders (back faces culled)
+    python seethrough_check.py --render OUTDIR --before-veh DIR [--before-tex DIR]   # side by side: before | after
+    python seethrough_check.py --diag 20                                     # also list the back faces seen most often
 
 What it does
   The engine draws every face of a p3d from ONE side only (back faces are culled). A panel modelled single-sided (a door
@@ -676,7 +678,9 @@ def render_view(S, texs, eye, target, W, H, path, fov=80.0, ss=2, exposure=1.0):
                     for dx in range(ss):
                         s += col[ch][base + dx]
                 out[(y * W + x) * 3 + ch] = max(0, min(255, int(s * inv)))
-    write_png_rgb(path, W, H, out)
+    if path:
+        write_png_rgb(path, W, H, out)
+    return out
 
 
 RENDERS = {
@@ -772,17 +776,33 @@ def main(argv=None):
     ap.add_argument('--tex', default=os.path.join(MOD, 'textures-src'))
     ap.add_argument('--tag', default='', help='file name suffix of the renders (e.g. before / after)')
     ap.add_argument('--only', default=None, help='comma separated render names')
+    ap.add_argument('--before-veh', default=None, help='with --render: render these models too, left half (before | after)')
+    ap.add_argument('--before-tex', default=None, help='textures of --before-veh (default: --tex)')
     ap.add_argument('--diag', type=int, default=0, help='list the N back faces seen most often')
     a = ap.parse_args(argv)
     if a.render:
         texs = load_textures(a.tex)
+        btexs = load_textures(a.before_tex or a.tex) if a.before_veh else None
         os.makedirs(a.render, exist_ok=True)
         names = a.only.split(',') if a.only else list(RENDERS)
+        W, H = (480, 315) if a.before_veh else (640, 420)
         for name in names:
             eye, tgt, fov, opn, ex = RENDERS[name]
-            S = load_scene(os.path.join(a.veh, 'forester.p3d'), a.veh, open_items=opn)
             fn = os.path.join(a.render, 'interior_%s%s.png' % (name, ('_' + a.tag) if a.tag else ''))
-            render_view(S, texs, eye, tgt, 640, 420, fn, fov=fov, exposure=ex)
+            S = load_scene(os.path.join(a.veh, 'forester.p3d'), a.veh, open_items=opn)
+            if not a.before_veh:
+                render_view(S, texs, eye, tgt, W, H, fn, fov=fov, exposure=ex)
+            else:                                   # side by side: before (left) | after (right), 8 px white gap
+                img_a = render_view(S, texs, eye, tgt, W, H, None, fov=fov, exposure=ex)
+                S0 = load_scene(os.path.join(a.before_veh, 'forester.p3d'), a.before_veh, open_items=opn)
+                img_b = render_view(S0, btexs, eye, tgt, W, H, None, fov=fov, exposure=ex)
+                gap = 8
+                WW = 2 * W + gap
+                out = bytearray(b'\xff' * (WW * H * 3))
+                for y in range(H):
+                    out[y * WW * 3:(y * WW + W) * 3] = img_b[y * W * 3:(y + 1) * W * 3]
+                    out[(y * WW + W + gap) * 3:(y * WW + WW) * 3] = img_a[y * W * 3:(y + 1) * W * 3]
+                write_png_rgb(fn, WW, H, out)
             print('  ' + fn)
         return 0
     views = {}

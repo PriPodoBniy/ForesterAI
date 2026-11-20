@@ -50,7 +50,7 @@ CARD_BANDS = (
 COL = {
     'cap': (40, 40, 43), 'upper': (52, 52, 55), 'insert': (64, 66, 72), 'lower': (50, 50, 53), 'kick': (34, 34, 36),
     'grille': (30, 30, 32), 'grille_hole': (12, 12, 13), 'switch': (16, 16, 18), 'switch_mark': (120, 122, 126),
-    'handle': (112, 114, 118), 'armrest': (58, 58, 62), 'bezel': (20, 20, 22), 'plastic': (48, 48, 51),
+    'handle': (92, 94, 98), 'armrest': (58, 58, 62), 'bezel': (20, 20, 22), 'plastic': (48, 48, 51),
     'pocket': (40, 40, 43), 'carpet': (36, 36, 38), 'liner': (26, 26, 28),
 }
 # (specular, glossiness) of the smdi, as texgen INT_SPEC

@@ -65,6 +65,34 @@ def flip_faces(L, faces):
     return new
 
 
+def region_users(L, tex):
+    """Faces with texture `tex` whose UV triangles overlap doorcard_layout.REGION (separating-axis test) -> list."""
+    u0, v0, u1, v1 = DCL.REGION
+    rect = ((u0, v0), (u1, v0), (u1, v1), (u0, v1))
+    out = []
+    for fi, f in enumerate(L.faces):
+        if f['tex'] != tex:
+            continue
+        uv = [(v[2], v[3]) for v in f['verts'][:f['nv']]]
+        for k in range(1, len(uv) - 1):
+            t = (uv[0], uv[k], uv[k + 1])
+            if max(p[0] for p in t) < u0 or min(p[0] for p in t) > u1 or max(p[1] for p in t) < v0 or min(p[1] for p in t) > v1:
+                continue
+            sep = False
+            for i in range(3):
+                a, b = t[i], t[(i + 1) % 3]
+                c = t[(i + 2) % 3]
+                n = (b[1] - a[1], a[0] - b[0])
+                sc = n[0] * (c[0] - a[0]) + n[1] * (c[1] - a[1])
+                if all((n[0] * (q[0] - a[0]) + n[1] * (q[1] - a[1])) * sc < 0 for q in rect):
+                    sep = True
+                    break
+            if not sep:
+                out.append(fi)
+                break
+    return out
+
+
 # ------------------------------------------------------------------------------------------- face builder
 class Builder:
     """Adds faces (own points, welded inside this builder) with explicit UVs to a LOD; selections at finish()."""
