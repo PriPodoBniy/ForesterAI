@@ -1,17 +1,21 @@
 ﻿<#
 .SYNOPSIS
-  SUG_Forester test cycle: [assets] -> [config] -> AddonBuilder (mod + sound PBO) -> DayZDiag test mission -> results zip.
+  SUG_Forester test cycle: [assets] -> [config] -> AddonBuilder (mod + sound PBO [+ RHD add-on]) -> DayZDiag test mission -> results zip.
 
 .DESCRIPTION
   Portable: finds DayZ, DayZ Tools and Python by itself (Steam libraries, registry), paths can be passed explicitly.
   Steps that need things a tester may not have are skipped automatically, using the committed files instead:
     - models   (build_assets.py) need Python + forester-source\ForesterNoWhellBackUp.p3d
     - config   (build_config.py) needs Python + the vanilla P:\DZ\vehicles\wheeled\config.cpp
+  Right-hand-drive add-on: when forester-mod\PBO\SUG_Forester_RHD exists (and no -SkipRHD) its model (build_assets.py --rhd),
+  model.cfg (build_config.py --rhd, Python only) and PBO are built too, into testmod\@SUG_Forester_RHD\Addons, and DayZDiag
+  gets -mod=<main>;<rhd>. If that build fails the test still runs with the main mod.
   At the end all logs are packed into forester-mod\SUG_test_results_<date>.zip - send that file back.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1
   powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -SkipAssets
+  powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -SkipRHD          # main mod (+ sounds) only
   powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -NoBuild        # PBOs already in testmod\@SUG_Forester\Addons
   powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -DayZ 'E:\SteamLibrary\steamapps\common\DayZ' -DayZTools 'E:\SteamLibrary\steamapps\common\DayZ Tools'
 #>
@@ -19,6 +23,7 @@ param(
     [switch]$SkipAssets,
     [switch]$SkipConfig,
     [switch]$SkipSounds,
+    [switch]$SkipRHD,
     [switch]$NoBuild,
     [int]$MaxSeconds = 420,
     [string]$DayZ = '',
@@ -42,6 +47,15 @@ $prof     = Join-Path $mod 'testprofile'
 $srcP3d   = Join-Path (Split-Path -Parent $mod) 'forester-source\ForesterNoWhellBackUp.p3d'
 $stamp    = Get-Date -Format 'yyyyMMdd-HHmmss'
 $runLog   = Join-Path $mod "build-temp\run_cycle_$stamp.txt"
+# right-hand-drive add-on (optional, see .DESCRIPTION)
+$pboRhd     = Join-Path $mod 'PBO\SUG_Forester_RHD'
+$assetsRhd  = Join-Path $mod 'build-assets\assets-rhd'
+$outRhd     = Join-Path $mod 'build-rhd'
+$tmpRhd     = Join-Path $mod 'build-temp-rhd'
+$abLogRhd   = Join-Path $mod 'build-ab-rhd.log'
+$testModRhd = Join-Path $mod 'testmod\@SUG_Forester_RHD'
+$addonsRhd  = Join-Path $testModRhd 'Addons'
+$doRhd      = (-not $SkipRHD) -and (Test-Path $pboRhd)
 
 if ($mod -match '\s' -or $mod -match '[^\x20-\x7E]') {
     "ERROR: the folder path contains spaces or non-latin letters: $mod"
@@ -115,6 +129,12 @@ if (-not $NoBuild) {
         New-Item -ItemType Directory -Force $assets | Out-Null
         & $Python -I (Join-Path $tools 'build_assets.py') (Join-Path $tools 'fbx_data.json') $assets | Select-Object -Last 3
         Copy-Item (Join-Path $assets 'forester*.p3d') (Join-Path $pbo 'vehicles') -Force
+        if ($doRhd) {
+            # own output folder: forester_rhd.p3d must never land in the main PBO (the copy above takes forester*.p3d)
+            New-Item -ItemType Directory -Force $assetsRhd | Out-Null
+            & $Python -I (Join-Path $tools 'build_assets.py') (Join-Path $tools 'fbx_data.json') $assetsRhd --rhd | Select-Object -Last 2
+            Copy-Item (Join-Path $assetsRhd 'forester_rhd.p3d') (Join-Path $pboRhd 'vehicles') -Force
+        }
     }
 
     # ---- 2. config (optional, needs the vanilla config on P:) ------------------------------------------------
@@ -123,6 +143,8 @@ if (-not $NoBuild) {
     elseif (-not $Python) { "config     : skipped (no Python), using committed config.cpp/model.cfg" }
     elseif (-not (Test-Path $van)) { "config     : skipped (no $van), using committed config.cpp/model.cfg" }
     else { & $Python -I (Join-Path $tools 'build_config.py') $pbo | Select-Object -Last 2 }
+    # RHD model.cfg: same template, needs Python only (no vanilla config)
+    if ($doRhd -and -not $SkipConfig -and $Python) { & $Python -I (Join-Path $tools 'build_config.py') --rhd $pboRhd | Select-Object -Last 1 }
 
     # ---- 3. AddonBuilder: SUG_Forester.pbo ---------------------------------------------------------------
     foreach ($d in $out, $tmp) {
@@ -146,15 +168,47 @@ if (-not $NoBuild) {
         if ($Python) { $sArgs.Python = $Python } else { $sArgs.SkipCheck = $true }
         & (Join-Path $PSScriptRoot 'build_sounds.ps1') @sArgs | Select-Object -Last 4
     }
+
+    # ---- 4b. RHD add-on: SUG_Forester_RHD.pbo (needs the two PBOs above at runtime), skip with -SkipRHD ---------------
+    if ($doRhd) {
+        foreach ($d in $outRhd, $tmpRhd) {
+            New-Item -ItemType Directory -Force $d | Out-Null
+            Get-ChildItem $d -Force | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Recurse }
+        }
+        New-Item -ItemType Directory -Force $addonsRhd | Out-Null
+        Get-ChildItem $addonsRhd -Filter *.pbo -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+        if (-not (Test-Path (Join-Path $testModRhd 'mod.cpp'))) {
+            Set-Content -Path (Join-Path $testModRhd 'mod.cpp') -Value @('name = "SUG_Forester_RHD";', 'dir = "@SUG_Forester_RHD";') -Encoding ascii
+        }
+        if (-not (Test-Path 'P:\SUG_Forester')) {
+            "NOTE: P:\SUG_Forester not found. forester_rhd.p3d uses \SUG_Forester\data\* (textures, rvmats); if the RHD build fails"
+            "      or the RHD car is untextured, link the main mod into P: once:  mklink /J P:\SUG_Forester `"$pbo`""
+        }
+        & $ab $pboRhd $outRhd -prefix=SUG_Forester_RHD -temp="$tmpRhd" -toolsDirectory="$DayZTools" -include="$include" -clear | Out-File $abLogRhd -Encoding utf8
+        $okRhd = Select-String -Path $abLogRhd -Pattern 'Build Successful' -Quiet
+        "build rhd  : $okRhd"
+        if ($okRhd) {
+            Copy-Item (Join-Path $outRhd 'SUG_Forester_RHD.pbo') $addonsRhd -Force
+        } else {
+            Get-Content $abLogRhd | Select-Object -Last 15
+            "RHD add-on not built: the test runs with the main mod only."
+        }
+    }
 }
 "=== PBOs used"
 Get-ChildItem $addons -Filter *.pbo -ErrorAction SilentlyContinue | ForEach-Object { '  {0,-28} {1,10:N0} bytes  {2}' -f $_.Name, $_.Length, $_.LastWriteTime }
+$modArg = $testMod
+if (-not $SkipRHD -and (Get-ChildItem $addonsRhd -Filter *.pbo -ErrorAction SilentlyContinue)) {
+    Get-ChildItem $addonsRhd -Filter *.pbo | ForEach-Object { '  {0,-28} {1,10:N0} bytes  {2}' -f $_.Name, $_.Length, $_.LastWriteTime }
+    $modArg = "$testMod;$testModRhd"
+}
+"mods       : $modArg"
 
 # ---- 5. DayZDiag test mission (spawns the cars itself, prints SUGTEST lines, exits) ---------------------------
 Get-Process -Name DayZDiag_x64 -ErrorAction SilentlyContinue | Stop-Process -Force
 New-Item -ItemType Directory -Force $prof | Out-Null
 Get-ChildItem $prof -File | ForEach-Object { Remove-Item $_.FullName -Force }
-$p = Start-Process -FilePath $diag -WorkingDirectory $DayZ -ArgumentList @("-mod=$testMod", "-mission=$mission", "-profiles=$prof", '-doLogs', '-nosplash', '-noPause', '-noBenchmark', '-window') -PassThru
+$p = Start-Process -FilePath $diag -WorkingDirectory $DayZ -ArgumentList @("-mod=$modArg", "-mission=$mission", "-profiles=$prof", '-doLogs', '-nosplash', '-noPause', '-noBenchmark', '-window') -PassThru
 $t = ''
 $pr = $null
 for ($i = 0; $i -lt ($MaxSeconds / 10); $i++) {
@@ -189,6 +243,7 @@ Stop-Transcript | Out-Null
 $zip = Join-Path $mod "SUG_test_results_$stamp.zip"
 $files = @(Get-ChildItem $prof -File | Where-Object { $_.Extension -in '.log', '.RPT', '.rpt', '.mdmp' -and $_.Length -lt 50MB }) + @(Get-Item $runLog)
 if (Test-Path $abLog) { $files += Get-Item $abLog }
+if (Test-Path $abLogRhd) { $files += Get-Item $abLogRhd }
 Compress-Archive -Path ($files | ForEach-Object FullName) -DestinationPath $zip -Force
 ""
 "RESULTS: $zip"
