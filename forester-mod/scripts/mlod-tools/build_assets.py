@@ -326,10 +326,6 @@ def mp(name, *pts):
     mlod.new_selection(MEM, name, points=[mlod.add_point(MEM, *p) for p in pts])
 
 
-mp('pos_driver', drv);                  mp('pos_driver_dir', (drv[0], drv[1], drv[2] - 0.242))
-mp('pos_codriver', codriver_pos);       mp('pos_codriver_dir', (codriver_pos[0], codriver_pos[1], codriver_pos[2] - 0.244))
-mp('pos_cargo1', cargo1_pos);           mp('pos_cargo1_dir', (cargo1_pos[0], cargo1_pos[1], cargo1_pos[2] - 0.244))
-mp('pos_cargo2', cargo2_pos);           mp('pos_cargo2_dir', (cargo2_pos[0], cargo2_pos[1], cargo2_pos[2] - 0.244))
 mp('carcargoaccess', (-0.001, 0.0, 5.432))
 mp('pos_fuel', (-1.416, -0.073, 5.051))
 mp('refill', (-1.416, -0.073, 5.051))   # vanilla Transport fuel filler point = same position as pos_fuel (model workstream, 2nd pass)
@@ -391,6 +387,22 @@ for _name, _key, _seat in _SEAT_CON:
     mp(_name, (hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, WHEEL_CY - WHEEL_R, _seat[2]))
     log.append('%s: %s outside %s at x=%.3f z=%.3f (door z %.3f..%.3f)'
                % ('RHD' if RHD else 'LHD', _name, _key, hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, _seat[2], lo[2], hi[2]))
+
+# -------------------------------------------------------------------- R1c. get-in points pos_* OUTSIDE the doors (both variants)
+# Vanilla/working mods (Land Rover pos_driver x=+1.54, TrailTester x=+1.50) put pos_X outside the door with pos_X_dir pointing
+# INTO the car; Transport.IsAreaAtDoorFree builds its check box from the crew entry point, so with the points on the seat
+# the door area was never checked (players could exit inside the car). The crew proxies and seat_* boxes keep drv/
+# codriver_pos/cargo*_pos (on the seats); only these memory points move: 0.35 m outside the door's outer x extent, at the
+# seat's z, ground + 0.05 m; _dir 0.3 m toward the car centre (same y, z). Doors are mapped by seat (as seat_con_*), so in
+# RHD the driver's points are at the right (-X) front door.
+for _name, _key, _seat in _SEAT_CON:
+    _pn = {'seat_con_1_1': 'pos_driver', 'seat_con_2_1': 'pos_codriver', 'seat_con_1_2': 'pos_cargo1', 'seat_con_2_2': 'pos_cargo2'}[_name]
+    lo, hi = bb_of(_key)
+    _sg = 1 if _seat[0] > 0 else -1
+    _x = hi[0] + 0.35 if _sg > 0 else lo[0] - 0.35
+    _p = (_x, WHEEL_CY - WHEEL_R + 0.05, _seat[2])
+    mp(_pn, _p); mp(_pn + '_dir', (_x - _sg * 0.3, _p[1], _p[2]))
+    log.append('%s: %s outside %s at %s, dir x=%.3f' % ('RHD' if RHD else 'LHD', _pn, _key, [round(v, 3) for v in _p], _x - _sg * 0.3))
 
 # -------------------------------------------------------------------- 8. proxies in the resolution LODs
 Y = (0.0, 1.0, 0.0)
