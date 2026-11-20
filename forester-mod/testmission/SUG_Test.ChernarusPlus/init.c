@@ -184,8 +184,9 @@ class SUGTestRunner
 	// Expected for RHD: seat 0 CrewTransform pos X < 0 (car's right, model space), pos_driver X < 0 < pos_codriver X,
 	// seat 0 -> SUGForester_CoDriverDoors / doors_codriver / reaches DoorsCoDriver only, seat 1 -> the left door,
 	// GetSeatIndexFromDoor DoorsDriver 1 / DoorsCoDriver 0, seat_con_1_1 exists (X < 0) and canReachSeatFromDoors 1.
-	// The LHD lines are the reference (seat 0 on +X, left door); seat_con_* MISSING there means the vanilla get-in
-	// condition cannot pass on the main mod (see the report).
+	// The LHD lines are the reference (seat 0 on +X, left door); both models carry seat_con_* (build_assets.py builds them
+	// for both variants since commit c587141). pos_driver/pos_codriver (printed below) now stand OUTSIDE the doors at
+	// ground + 0.05 m (|x| ~2.0), not on the seats (docs/reports/model.md, "Точки посадки снаружи дверей").
 	// APIs: Transport.CrewTransform/GetSeatIndexFromDoor/CrewCanGetThrough/CanReachDoorsFromSeat,
 	// CarScript.GetDoorInvSlotNameFromSeatPos/GetDoorSelectionNameFromSeatPos/CanReachSeatFromDoors,
 	// Object.MemoryPointExists/GetMemoryPointPos/ModelToWorld.
