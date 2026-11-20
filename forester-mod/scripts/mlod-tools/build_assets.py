@@ -104,6 +104,47 @@ for L in (R0, R1):
     for fi, m in face_mat.items():
         L.faces[fi]['tex'], L.faces[fi]['mat'] = MATS[m]
 
+# -------------------------------------------------------------------- 2b. UV fix: Chassis / Windows / Interior (model workstream, 2nd pass)
+# In the source p3d UV set 0 of these materials is degenerate (every vertex at (0,1)); their real UVs are in other
+# sets (measured: chassis -> set 1, glass -> set 2 (set 4 has 7 distinct points and covers 0%), interior -> set 4
+# (set 3 has 4 distinct points, 3% coverage)). The engine samples set 0, so copy the chosen set into set 0 for those
+# faces only: both the face records and the set-0 #UVSet# tag. '#UVSet#' layout: u32 set index, then per face,
+# per vertex (u f32, v f32) in face order. Other sets and Paint faces are not touched.
+UV_SRC_SET = {'Chassis': (1,), 'Windows': (2, 4), 'Interior': (4, 3)}   # preferred set first; per-face fallback to the next
+# when a face is degenerate (all vertices equal) in the preferred set (2 windscreen faces live in set 4, 1 interior face in set 3)
+
+
+def fix_uv_set0(L, mats):
+    sets = {}
+    for t in L.tags:
+        if t[1] == '#UVSet#':
+            sets[struct.unpack_from('<I', t[2], 0)[0]] = t[2]
+    if 0 not in sets:
+        return 0
+    off = []; o = 4
+    for f in L.faces:
+        off.append(o); o += 8 * f['nv']
+    n = 0
+    for fi, m in mats.items():
+        f = L.faces[fi]
+        src = None
+        for cand in UV_SRC_SET.get(m, ()):
+            if cand in sets and len(set(struct.unpack_from('<%df' % (2 * f['nv']), sets[cand], off[fi]))) > 2:
+                src = cand
+                break
+        if src is None:
+            continue    # no usable set (e.g. trunk-glass faces: only set 1 is valid there) -> keep set 0 as it was
+        sets[0][off[fi]:off[fi] + 8 * f['nv']] = sets[src][off[fi]:off[fi] + 8 * f['nv']]
+        for k in range(f['nv']):
+            u, v = struct.unpack_from('<ff', sets[0], off[fi] + 8 * k)
+            f['verts'][k][2] = u; f['verts'][k][3] = v
+        n += 1
+    return n
+
+
+for _L in (R0, R1):
+    log.append('uv set0 fixed on %d faces (LOD res %s)' % (fix_uv_set0(_L, face_mat), _L.res))
+
 # -------------------------------------------------------------------- 3. damage zones / lights (as in 0.2, on the full mesh)
 moving = {}
 for k, selname in SEL_OF.items():
@@ -266,6 +307,7 @@ mp('pos_cargo1', cargo1_pos);           mp('pos_cargo1_dir', (cargo1_pos[0], car
 mp('pos_cargo2', cargo2_pos);           mp('pos_cargo2_dir', (cargo2_pos[0], cargo2_pos[1], cargo2_pos[2] - 0.244))
 mp('carcargoaccess', (-0.001, 0.0, 5.432))
 mp('pos_fuel', (-1.416, -0.073, 5.051))
+mp('refill', (-1.416, -0.073, 5.051))   # vanilla Transport fuel filler point = same position as pos_fuel (model workstream, 2nd pass)
 mp('ptcexhaust_start', (0.713, -1.195, 6.199)); mp('ptcexhaust_end', (0.713, -1.175, 6.346))
 mp('light_left', (1.112, -0.407, -1.165));  mp('light_left_dir', (1.112, -0.407, -1.665))
 mp('light_right', (-1.078, -0.407, -1.165)); mp('light_right_dir', (-1.078, -0.407, -1.665))
@@ -463,6 +505,14 @@ for L in (VG, FG):
     mlod.name_components(L)
 add_geom_proxies(VG)
 add_geom_proxies(FG)
+# 'refill' selection (model workstream, 2nd pass): ActionFillFuel needs the aimed geometry component to carry a selection
+# named 'refill'. It is the same component as dmgZone_fender_2_2 (right rear fender box, next to the pos_fuel/refill point);
+# points and faces are copied 1:1, no geometry is changed.
+for _L in (GEO, VG, FG):
+    _z = mlod.get_tag(_L, 'dmgZone_fender_2_2')
+    assert _z is not None and any(_z[2])
+    mlod.new_selection(_L, 'refill')
+    mlod.get_tag(_L, 'refill')[2][:] = _z[2]
 lods[2], lods[4], lods[5] = GEO, VG, FG
 
 # Land Contact LOD: ground contact points = bottom of the wheels (the engine places / drops the vehicle by them)
