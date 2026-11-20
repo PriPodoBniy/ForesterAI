@@ -581,7 +581,8 @@ def body_closing(L, mats, bowl_tex, log):
     w = TRUNK_HALF_W
     for vis in ((0.0, 0.3, 1.0), (0.0, -0.3, -1.0)):
         q = [(-w, yt, zt), (w, yt, zt), (w, yb, zb), (-w, yb, zb)]
-        B2.face(q, vis, [_planar_uv('liner', p[0], p[1], -w, w, yt, yb) for p in q])
+        tl = 'plastic' if vis[2] > 0 else 'liner'  # the side seen from behind (tailgate open) = rear sill trim
+        B2.face(q, vis, [_planar_uv(tl, p[0], p[1], -w, w, yt, yb) for p in q])
     for vis in ((0.0, 1.0, 0.0), (0.0, -1.0, 0.0)):
         q = [(-w, yb, zb), (w, yb, zb), (w, yb, TRUNK_GUTTER_Z), (-w, yb, TRUNK_GUTTER_Z)]
         B2.face(q, vis, [_planar_uv('liner', p[0], p[2], -w, w, zb, TRUNK_GUTTER_Z) for p in q])
