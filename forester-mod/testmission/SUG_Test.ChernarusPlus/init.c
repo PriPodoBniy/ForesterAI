@@ -8,6 +8,7 @@ class SUGTestRunner
 	CarScript m_Niva;
 	CarScript m_Bare;
 	CarScript m_NivaFull;
+	CarScript m_Sedan;	// vanilla CivilianSedan, reference for the forward-direction check
 
 	void Start()
 	{
@@ -21,6 +22,9 @@ class SUGTestRunner
 		Class.CastTo(m_NivaFull, GetGame().CreateObjectEx("OffroadHatchback", cp + "25 0 25", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS));
 		if (m_NivaFull)
 			m_NivaFull.OnDebugSpawn();
+		Class.CastTo(m_Sedan, GetGame().CreateObjectEx("CivilianSedan", cp + "-25 0 0", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS));
+		if (m_Sedan)
+			m_Sedan.OnDebugSpawn();
 		if (Class.CastTo(m_Car, o))
 		{
 			m_Car.OnDebugSpawn();
@@ -112,6 +116,12 @@ class SUGTestRunner
 			Print("SUGTEST: dir NIVA dirWS " + m_Niva.GetDirection() + " enginePos " + m_Niva.GetEnginePos() + nivaPts);
 		}
 
+		// 1b. Same probe on ours and two vanilla cars: lights/axes/driver Z and X, wheel positions, crew seat 0
+		//     (docs/reports/orientation.md, section 3.3 explains how to read it)
+		DirProbe(m_Car, "FOREST");
+		DirProbe(m_NivaFull, "NIVA");
+		DirProbe(m_Sedan, "SEDAN");
+
 		// 2. Sound addon (SUG_Forester_Sounds): engine/tyre loops patched in and every soundset exists.
 		TStringArray sets = new TStringArray;
 		GetGame().ConfigGetTextArray("CfgVehicles SUG_Forester Sounds soundSetsFilter", sets);
@@ -129,6 +139,32 @@ class SUGTestRunner
 
 		// 4. Refuelling: refill memory point from the model, action component name and distance.
 		Print("SUGTEST: refill memPoint " + m_Car.MemoryPointExists("refill") + " posWS " + m_Car.GetRefillPointPosWS() + " carPos " + m_Car.GetPosition() + " comp '" + m_Car.GetActionCompNameFuel() + "' dist " + m_Car.GetActionDistanceFuel());
+	}
+
+	// Forward-direction probe (from the orientation workstream). APIs: Car.WheelCount/WheelGetPositionLS/WheelGetDirection,
+	// Transport.CrewTransform, Object.MemoryPointExists/GetMemoryPointPos/GetDirection, Car.GetEnginePos.
+	void DirProbe(CarScript c, string tag)
+	{
+		if (!c)
+			return;
+		string s = "SUGTEST: dir2 " + tag + " dirWS " + c.GetDirection() + " enginePos " + c.GetEnginePos();
+		array<string> pts = {"light_left", "light_right", "wheel_1_1_axis", "wheel_1_2_axis", "pos_driver", "dmgZone_front", "dmgZone_back"};
+		foreach (string p : pts)
+		{
+			if (c.MemoryPointExists(p))
+				s += " " + p + " " + c.GetMemoryPointPos(p);
+			else
+				s += " " + p + " MISSING";
+		}
+		Print(s);
+		for (int i = 0; i < c.WheelCount(); i++)
+		{
+			vector wd = c.WheelGetDirection(i);
+			Print("SUGTEST: dir2 " + tag + " wheel " + i + " posLS " + c.WheelGetPositionLS(i) + " dirWS " + wd + " dotDir " + vector.Dot(wd, c.GetDirection()));
+		}
+		vector m[4];
+		c.CrewTransform(0, m);
+		Print("SUGTEST: dir2 " + tag + " crew0 X " + m[0] + " Y " + m[1] + " Z " + m[2] + " pos " + m[3]);
 	}
 
 	// Clean suspension test on the bare car (no wheels, so no wheel simulation overwrites the phase):
