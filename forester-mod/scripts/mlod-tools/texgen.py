@@ -1197,6 +1197,249 @@ def glass_textures(G, destruct=False):
 
 
 # =====================================================================================================
+# instrument dials (forester_gauges_co): SF5-style white markings on black, NO needles (separate geometry)
+# ATLAS CONTRACT (1024x1024, four 512 cells, dial centre = cell centre, face radius GAUGE_R px, image row 0 = top
+# of the dial as the driver sees it, NOT mirrored):
+#   top-left tachometer, top-right speedometer, bottom-left temperature, bottom-right fuel
+# =====================================================================================================
+GAUGE_R = 240
+GAUGE_SS = 4
+# needle rest angle = scale zero (image space, math angle, 0 = driver's right, CCW positive); measured on the model
+GAUGE_ZERO_ANGLE = {"tacho": 213.5, "speedo": 214.1, "temp": 235.7, "fuel": 304.0}
+G_WHITE, G_RED, G_FACE, G_RING, G_HUB = (236, 236, 230), (226, 44, 32), (12, 12, 14), (52, 52, 58), (34, 34, 38)
+
+# stroke font: glyphs on a 4x6 grid (x right, y down) as polylines
+GLYPHS = {
+    '0': [[(0, 0), (4, 0), (4, 6), (0, 6), (0, 0)]],
+    '1': [[(1, 1), (2, 0), (2, 6)], [(1, 6), (3, 6)]],
+    '2': [[(0, 0), (4, 0), (4, 3), (0, 3), (0, 6), (4, 6)]],
+    '3': [[(0, 0), (4, 0), (4, 6), (0, 6)], [(1, 3), (4, 3)]],
+    '4': [[(0, 0), (0, 3), (4, 3)], [(4, 0), (4, 6)]],
+    '5': [[(4, 0), (0, 0), (0, 3), (4, 3), (4, 6), (0, 6)]],
+    '6': [[(4, 0), (0, 0), (0, 6), (4, 6), (4, 3), (0, 3)]],
+    '7': [[(0, 0), (4, 0), (4, 6)]],
+    '8': [[(0, 0), (4, 0), (4, 6), (0, 6), (0, 0)], [(0, 3), (4, 3)]],
+    '9': [[(0, 6), (4, 6), (4, 0), (0, 0), (0, 3), (4, 3)]],
+    'E': [[(4, 0), (0, 0), (0, 6), (4, 6)], [(0, 3), (3, 3)]],
+    'F': [[(4, 0), (0, 0), (0, 6)], [(0, 3), (3, 3)]],
+    'C': [[(4, 0), (0, 0), (0, 6), (4, 6)]],
+    'H': [[(0, 0), (0, 6)], [(4, 0), (4, 6)], [(0, 3), (4, 3)]],
+    'k': [[(0, 0), (0, 6)], [(3, 2.5), (0, 4.5), (3, 6)]],
+    'm': [[(0, 6), (0, 3), (4, 3), (4, 6)], [(2, 3), (2, 6)]],
+    '/': [[(0, 6), (4, 0)]],
+    'h': [[(0, 0), (0, 6)], [(0, 3), (4, 3), (4, 6)]],
+    'x': [[(0, 3), (4, 6)], [(4, 3), (0, 6)]],
+    'r': [[(0, 6), (0, 3), (4, 3)]],
+    'i': [[(2, 3), (2, 6)], [(2, 1.4), (2, 1.5)]],
+    'n': [[(0, 6), (0, 3), (4, 3), (4, 6)]],
+    ' ': [],
+}
+
+
+class _Canvas:
+    """Supersampled RGB canvas for one dial cell; all coordinates are in final px of the cell (float), scaled
+    internally by GAUGE_SS."""
+
+    def __init__(self, size, face):
+        self.s = GAUGE_SS
+        self.n = size * self.s
+        self.img = Img(self.n, self.n, 3, face)
+
+    def _span(self, y, x0, x1, col):
+        n = self.n
+        x0 = max(0, x0)
+        x1 = min(n - 1, x1)
+        if x1 < x0:
+            return
+        i0 = y * n + x0
+        k = x1 - x0 + 1
+        for c in range(3):
+            self.img.p[c][i0:i0 + k] = array('f', [float(col[c])]) * k
+
+    def disc(self, cx, cy, r, col):
+        s = self.s
+        cx, cy, r = cx * s, cy * s, r * s
+        for y in range(max(0, int(cy - r)), min(self.n - 1, int(cy + r)) + 1):
+            dy = y + 0.5 - cy
+            h2 = r * r - dy * dy
+            if h2 < 0:
+                continue
+            h = math.sqrt(h2)
+            self._span(y, int(math.ceil(cx - h - 0.5)), int(math.floor(cx + h - 0.5)), col)
+
+    def ring(self, cx, cy, r0, r1, col, a0=None, a1=None):
+        """Annulus r0..r1, optionally only the clockwise arc a0 -> a1 (degrees, math convention, y up)."""
+        s = self.s
+        cx, cy, r0, r1 = cx * s, cy * s, r0 * s, r1 * s
+        span = ((a0 - a1) % 360.0 or 360.0) if a0 is not None else 0.0
+        for y in range(max(0, int(cy - r1)), min(self.n - 1, int(cy + r1)) + 1):
+            dy = cy - (y + 0.5)
+            h2 = r1 * r1 - dy * dy
+            if h2 < 0:
+                continue
+            h = math.sqrt(h2)
+            for x in range(max(0, int(math.ceil(cx - h - 0.5))), min(self.n - 1, int(math.floor(cx + h - 0.5))) + 1):
+                dx = x + 0.5 - cx
+                d = math.hypot(dx, dy)
+                if d < r0 or d > r1:
+                    continue
+                if a0 is not None and (a0 - math.degrees(math.atan2(dy, dx))) % 360.0 > span:
+                    continue
+                i = y * self.n + x
+                for c in range(3):
+                    self.img.p[c][i] = col[c]
+
+    def line(self, x0, y0, x1, y1, w, col):
+        """Capsule (round-capped line) of width w."""
+        s = self.s
+        x0, y0, x1, y1, r = x0 * s, y0 * s, x1 * s, y1 * s, w * s / 2.0
+        dx, dy = x1 - x0, y1 - y0
+        L2 = dx * dx + dy * dy or 1e-9
+        r2 = r * r
+        n = self.n
+        for y in range(max(0, int(min(y0, y1) - r)), min(n - 1, int(max(y0, y1) + r)) + 1):
+            py = y + 0.5 - y0
+            xs = []
+            for x in range(max(0, int(min(x0, x1) - r)), min(n - 1, int(max(x0, x1) + r)) + 1):
+                px = x + 0.5 - x0
+                t = (px * dx + py * dy) / L2
+                t = 0.0 if t < 0 else (1.0 if t > 1 else t)
+                ex, ey = px - t * dx, py - t * dy
+                if ex * ex + ey * ey <= r2:
+                    xs.append(x)
+            if xs:
+                self._span(y, xs[0], xs[-1], col)      # convex shape: one span per row
+
+    def poly(self, pts, w, col, closed=False):
+        pts = list(pts) + ([pts[0]] if closed else [])
+        for (a, b), (c, d) in zip(pts, pts[1:]):
+            self.line(a, b, c, d, w, col)
+
+
+def _text_size(txt, size):
+    sc = size / 6.0
+    return len(txt) * 5.6 * sc - 1.6 * sc, size          # width, height of the string box
+
+
+def gauge_text(cv, txt, cx, cy, size, col, w=None):
+    """Centred stroke text; size = glyph height in cell px."""
+    sc = size / 6.0
+    adv = 5.6 * sc
+    wd, _ = _text_size(txt, size)
+    x0 = cx - wd / 2.0
+    w = w or max(1.6, size * 0.13)
+    for k, ch in enumerate(txt):
+        for pl in GLYPHS[ch]:
+            cv.poly([(x0 + k * adv + px * sc, cy - size / 2.0 + py * sc) for px, py in pl], w, col)
+
+
+def _polar(cx, cy, r, a_deg):
+    a = math.radians(a_deg)
+    return cx + r * math.cos(a), cy - r * math.sin(a)
+
+
+def gauge_dial(cv, centre, a_start, a_end, ticks, red=None, lab_size=0.15, lab_gap=0.045, unit=None,
+               unit_y=0.30, unit_size=0.065):
+    """ticks: list of (fraction 0..1, label or None, major bool).  red = (f0, f1) fractions of a red segment.
+    Labels are placed so that their box clears the tick (lab_gap) whatever the angle."""
+    R = float(GAUGE_R)
+    cx = cy = centre
+    cv.ring(cx, cy, R * 0.972, R * 1.0, G_RING)                     # thin rim at the edge of the face
+    span = a_end - a_start
+    if red:
+        pa, pb = a_start + span * red[0], a_start + span * red[1]
+        cv.ring(cx, cy, R * 0.935, R * 0.965, G_RED, pa, pb) if span < 0 else cv.ring(cx, cy, R * 0.935, R * 0.965, G_RED, pb, pa)
+    r_out, r_maj, r_min = R * 0.915, R * 0.76, R * 0.84
+    for f, lab, major in ticks:
+        a = a_start + span * f
+        is_red = bool(red) and red[0] - 1e-6 <= f <= red[1] + 1e-6
+        col = G_RED if is_red else G_WHITE
+        x0, y0 = _polar(cx, cy, r_maj if major else r_min, a)
+        x1, y1 = _polar(cx, cy, r_out, a)
+        cv.line(x0, y0, x1, y1, R * (0.034 if major else 0.017), col)
+        if lab:
+            size = R * lab_size
+            wd, ht = _text_size(lab, size)
+            ca, sa = abs(math.cos(math.radians(a))), abs(math.sin(math.radians(a)))
+            ext = ca * wd / 2.0 + sa * ht / 2.0                      # half extent of the label box along the radius
+            rl = r_maj - R * lab_gap - ext
+            lx, ly = _polar(cx, cy, rl, a)
+            gauge_text(cv, lab, lx, ly, size, col)
+    if unit:
+        gauge_text(cv, unit, cx, cy + R * unit_y, R * unit_size, G_WHITE)
+
+
+def _thermometer(cv, x, y, h):
+    """Thermometer mark centred on (x, y), total height h: tube + red bulb + scale dashes + coolant waves."""
+    w = h * 0.075
+    top, bot = y - h / 2.0, y + h / 2.0
+    rb = h * 0.17
+    tw = h * 0.085
+    cv.line(x, top + tw, x, bot - rb, tw * 2 + w, G_WHITE)          # tube outline
+    cv.line(x, top + tw, x, bot - rb, tw * 2 - w, G_FACE)           # hollow
+    cv.disc(x, bot - rb, rb + w * 0.5, G_WHITE)
+    cv.disc(x, bot - rb, rb - w * 0.5, G_RED)                       # bulb filled red
+    cv.line(x, top + tw * 2.4, x, bot - rb, w * 1.1, G_RED)         # liquid column
+    for k in range(3):
+        yy = top + h * (0.2 + 0.17 * k)
+        cv.line(x + tw * 1.8, yy, x + tw * 3.4, yy, w * 0.9, G_WHITE)
+    for k in range(2):                                              # waves to the right = coolant
+        yy = bot - h * (0.12 + 0.17 * k)
+        pts = [(x + h * (0.30 + 0.05 * i), yy + (h * 0.025 if i % 2 else -h * 0.025)) for i in range(5)]
+        cv.poly(pts, w * 0.9, G_WHITE)
+
+
+def _fuel_pump(cv, x, y, h):
+    """Petrol-pump mark centred on (x, y), total height h."""
+    w = h * 0.075
+    bw, bh = h * 0.52, h * 0.92
+    x0, y0 = x - bw / 2.0 - h * 0.08, y - bh / 2.0
+    cv.poly([(x0, y0), (x0 + bw, y0), (x0 + bw, y0 + bh), (x0, y0 + bh)], w, G_WHITE, closed=True)
+    cv.line(x0 - h * 0.08, y0 + bh, x0 + bw + h * 0.08, y0 + bh, w * 1.3, G_WHITE)        # base
+    cv.poly([(x0 + bw * 0.2, y0 + bh * 0.16), (x0 + bw * 0.8, y0 + bh * 0.16), (x0 + bw * 0.8, y0 + bh * 0.46),
+             (x0 + bw * 0.2, y0 + bh * 0.46)], w * 0.8, G_WHITE, closed=True)                # display window
+    hx = x0 + bw
+    cv.poly([(hx, y0 + bh * 0.28), (hx + h * 0.16, y0 + bh * 0.28), (hx + h * 0.16, y0 + bh * 0.72),
+             (hx + h * 0.30, y0 + bh * 0.72), (hx + h * 0.30, y0 + bh * 0.40)], w * 0.9, G_WHITE)   # hose + nozzle
+
+
+def gauge_cell(kind, size=512):
+    c = size / 2.0
+    R = float(GAUGE_R)
+    cv = _Canvas(size, G_FACE)
+    if kind == 'tacho':                                              # 0..8 x1000 r/min, red from 7 (redline 6800)
+        ticks = [(k * 0.25 / 8.0, str(k // 4) if k % 4 == 0 else None, k % 4 == 0) for k in range(33)]
+        gauge_dial(cv, c, GAUGE_ZERO_ANGLE["tacho"], GAUGE_ZERO_ANGLE["tacho"] - 270, ticks, red=(7 / 8.0, 1.0), lab_size=0.17, unit='x1000r/min', unit_y=0.30,
+                   unit_size=0.062)
+    elif kind == 'speedo':                                           # 0..180 km/h
+        ticks = [(k * 10 / 180.0, str(k * 10) if k % 2 == 0 else None, k % 2 == 0) for k in range(19)]
+        gauge_dial(cv, c, GAUGE_ZERO_ANGLE["speedo"], GAUGE_ZERO_ANGLE["speedo"] - 270, ticks, lab_size=0.115, unit='km/h', unit_y=0.30, unit_size=0.075)
+    elif kind == 'temp':                                             # C .. H, red end segment, thermometer mark
+        ticks = [(k / 6.0, {0: 'C', 6: 'H'}.get(k), k in (0, 3, 6)) for k in range(7)]
+        gauge_dial(cv, c, 235.7, 145.7, ticks, red=(5 / 6.0, 1.0), lab_size=0.15, lab_gap=0.05)
+        _thermometer(cv, c + R * 0.36, c, R * 0.38)
+    else:                                                            # fuel: E 1/2 F, red E segment, pump mark
+        ticks = [(k / 4.0, {0: 'E', 2: '1/2', 4: 'F'}.get(k), k in (0, 2, 4)) for k in range(5)]
+        gauge_dial(cv, c, 304.0, 394.0, ticks, red=(0.0, 0.14), lab_size=0.15, lab_gap=0.05)
+        _fuel_pump(cv, c - R * 0.36, c, R * 0.38)
+    cv.disc(c, c, R * 0.075, G_RING)                                 # centre hub (needles are separate geometry)
+    cv.disc(c, c, R * 0.058, G_HUB)
+    return downsample(cv.img, GAUGE_SS)
+
+
+def gauges_atlas(size=1024):
+    """1024x1024 atlas per the ATLAS CONTRACT above."""
+    cell = size // 2
+    atlas = Img(size, size, 3, G_FACE)
+    for (ox, oy), kind in (((0, 0), 'tacho'), ((cell, 0), 'speedo'), ((0, cell), 'temp'), ((cell, cell), 'fuel')):
+        g = gauge_cell(kind, cell)
+        for c in range(3):
+            for y in range(cell):
+                atlas.p[c][(oy + y) * size + ox:(oy + y) * size + ox + cell] = g.p[c][y * cell:(y + 1) * cell]
+    return atlas
+
+
+# =====================================================================================================
 # preview renderer (orthographic, z-buffer, lambert) - for humans only
 # =====================================================================================================
 def _norm(v):
@@ -1215,8 +1458,10 @@ def _dot(a, b):
 def render(S, texs, fwd, up=(0, 1, 0), width=1024, ss=2, bg=(206, 212, 218)):
     """texs: material -> Img (sRGB, ch 3 or 4).  fwd = view direction (camera looks along it)."""
     f = _norm(fwd)
-    r = _norm(_cross(f, up))
-    u = _cross(r, f)
+    # DayZ/Arma model space is LEFT-handed (x right, y up, z forward): the screen-right axis is up x f,
+    # the negative of the right-handed f x up (which gave a mirrored picture).
+    r = _norm(_cross(up, f))
+    u = _cross(f, r)
     items = [(m, t) for m, t in S['render'] if m in texs]
     xs, ys = [], []
     for m, t in items:
@@ -1322,6 +1567,7 @@ def main(argv=None):
     ap.add_argument('--scheme', default=DEFAULT_SCHEME, choices=sorted(SCHEMES))
     ap.add_argument('--paint-size', type=int, default=2048)
     ap.add_argument('--no-previews', action='store_true')
+    ap.add_argument('--gauges-only', action='store_true', help='only write forester_gauges_co.png (+ its preview) and exit')
     ap.add_argument('--variants', action='store_true', help='also render a preview of every colour scheme')
     a = ap.parse_args(argv)
     out = a.out
@@ -1333,6 +1579,14 @@ def main(argv=None):
         n = write_png(os.path.join(out, name + '.png'), img)
         print('  %-34s %4dx%-4d %7.1f KB' % (name + '.png', img.w, img.h, n / 1024.0))
 
+    print('instrument dials ...')
+    save('forester_gauges_co', gauges_atlas())
+    if a.gauges_only:
+        if not a.no_previews:
+            pv = os.path.join(out, 'previews')
+            os.makedirs(pv, exist_ok=True)
+            write_png(os.path.join(pv, 'forester_gauges_co.png'), thumb(written['forester_gauges_co'], 512))
+        return
     print('loading models from', VEH)
     S = load_scene()
     if S is None:
