@@ -9,6 +9,7 @@ class SUGTestRunner
 	CarScript m_Bare;
 	CarScript m_NivaFull;
 	CarScript m_Sedan;	// vanilla CivilianSedan, reference for the forward-direction check
+	CarScript m_Rhd;	// SUG_Forester_RHD (right-hand-drive add-on), only when @SUG_Forester_RHD is loaded
 
 	void Start()
 	{
@@ -25,6 +26,17 @@ class SUGTestRunner
 		Class.CastTo(m_Sedan, GetGame().CreateObjectEx("CivilianSedan", cp + "-25 0 0", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS));
 		if (m_Sedan)
 			m_Sedan.OnDebugSpawn();
+		if (GetGame().ConfigIsExisting("CfgVehicles SUG_Forester_RHD"))
+		{
+			Class.CastTo(m_Rhd, GetGame().CreateObjectEx("SUG_Forester_RHD", cp + "0 0 -25", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS));
+			if (m_Rhd)
+				m_Rhd.OnDebugSpawn();
+			Print("SUGTEST: rhd created " + m_Rhd);
+		}
+		else
+		{
+			Print("SUGTEST: rhd add-on not loaded (no CfgVehicles SUG_Forester_RHD)");
+		}
 		if (Class.CastTo(m_Car, o))
 		{
 			m_Car.OnDebugSpawn();
@@ -74,6 +86,7 @@ class SUGTestRunner
 		Print("SUGTEST: fuel " + car.GetFluidFraction(CarFluid.FUEL));
 		Print("SUGTEST: pos " + car.GetPosition() + " ori " + car.GetOrientation());
 		ReportChecks();
+		ReportRHD();
 		SetVelocity(m_Car, "0 6 0");
 		SetVelocity(m_Bare, "0 6 0");
 		SetVelocity(m_Niva, "0 6 0");
@@ -167,6 +180,47 @@ class SUGTestRunner
 		Print("SUGTEST: dir2 " + tag + " crew0 X " + m[0] + " Y " + m[1] + " Z " + m[2] + " pos " + m[3]);
 	}
 
+	// ---- right-hand-drive add-on (docs/reports/rhd.md) ------------------------------------------------------------
+	// Expected for RHD: seat 0 CrewTransform pos X < 0 (car's right, model space), pos_driver X < 0 < pos_codriver X,
+	// seat 0 -> SUGForester_CoDriverDoors / doors_codriver / reaches DoorsCoDriver only, seat 1 -> the left door,
+	// GetSeatIndexFromDoor DoorsDriver 1 / DoorsCoDriver 0, seat_con_1_1 exists (X < 0) and canReachSeatFromDoors 1.
+	// The LHD lines are the reference (seat 0 on +X, left door); seat_con_* MISSING there means the vanilla get-in
+	// condition cannot pass on the main mod (see the report).
+	// APIs: Transport.CrewTransform/GetSeatIndexFromDoor/CrewCanGetThrough/CanReachDoorsFromSeat,
+	// CarScript.GetDoorInvSlotNameFromSeatPos/GetDoorSelectionNameFromSeatPos/CanReachSeatFromDoors,
+	// Object.MemoryPointExists/GetMemoryPointPos/ModelToWorld.
+	void ReportRHD()
+	{
+		SeatProbe(m_Car, "LHD");
+		if (!m_Rhd)
+			return;
+		SeatProbe(m_Rhd, "RHD");
+		DirProbe(m_Rhd, "RHD");
+		m_Rhd.SetAnimationPhase("DoorsCoDriver", 1);	// open the RIGHT front door; Finish() prints who can get through
+	}
+
+	void SeatProbe(CarScript c, string tag)
+	{
+		if (!c)
+			return;
+		vector m[4];
+		for (int s = 0; s < 2; s++)
+		{
+			c.CrewTransform(s, m);
+			Print("SUGTEST: rhd " + tag + " seat " + s + " CrewTransform pos " + m[3] + " Z " + m[2] + " doorSlot " + c.GetDoorInvSlotNameFromSeatPos(s) + " doorSel " + c.GetDoorSelectionNameFromSeatPos(s) + " reachDoorsDriver " + c.CanReachDoorsFromSeat("DoorsDriver", s) + " reachDoorsCoDriver " + c.CanReachDoorsFromSeat("DoorsCoDriver", s));
+		}
+		Print("SUGTEST: rhd " + tag + " pos_driver " + c.GetMemoryPointPos("pos_driver") + " pos_codriver " + c.GetMemoryPointPos("pos_codriver") + " seatFromDoor DoorsDriver " + c.GetSeatIndexFromDoor("DoorsDriver") + " DoorsCoDriver " + c.GetSeatIndexFromDoor("DoorsCoDriver"));
+		array<string> con = {"seat_con_1_1", "seat_con_2_1", "seat_con_1_2", "seat_con_2_2"};
+		array<string> seatSel = {"seat_driver", "seat_codriver", "seat_cargo1", "seat_cargo2"};
+		for (int k = 0; k < 4; k++)
+		{
+			if (c.MemoryPointExists(con[k]))
+				Print("SUGTEST: rhd " + tag + " " + con[k] + " " + c.GetMemoryPointPos(con[k]) + " canReachSeatFromDoors(" + seatSel[k] + ") " + c.CanReachSeatFromDoors(seatSel[k], c.ModelToWorld(c.GetMemoryPointPos(con[k])), 1.0));
+			else
+				Print("SUGTEST: rhd " + tag + " " + con[k] + " MISSING");
+		}
+	}
+
 	// Clean suspension test on the bare car (no wheels, so no wheel simulation overwrites the phase):
 	// damper phase 0 -> wait -> 1; wheel_1_1 must move up by 0.223 m in model Y (see docs/reports/model.md).
 	void DamperProbe()
@@ -205,6 +259,8 @@ class SUGTestRunner
 			Print("SUGTEST: NIVA DoorsDriver after set " + m_Niva.GetAnimationPhase("DoorsDriver"));
 		Print("SUGTEST: FOREST init phases damper_2_1 " + m_Car.GetAnimationPhase("damper_2_1") + " DoorsCoDriver " + m_Car.GetAnimationPhase("DoorsCoDriver") + " HideDestroyed_1_1 " + m_Car.GetAnimationPhase("HideDestroyed_1_1"));
 		Print("SUGTEST: phases after: driver " + m_Car.GetAnimationPhase("DoorsDriver") + " hood " + m_Car.GetAnimationPhase("DoorsHood") + " damper11 " + m_Car.GetAnimationPhase("damper_1_1"));
+		if (m_Rhd)	// expected: right front door open -> seat 0 (driver) 1, seat 1 (co-driver, left door closed) 0
+			Print("SUGTEST: rhd RHD DoorsCoDriver " + m_Rhd.GetAnimationPhase("DoorsCoDriver") + " DoorsDriver " + m_Rhd.GetAnimationPhase("DoorsDriver") + " canGetThrough seat0 " + m_Rhd.CrewCanGetThrough(0) + " seat1 " + m_Rhd.CrewCanGetThrough(1));
 		Print("SUGTEST: DONE");
 		Quit();
 	}
