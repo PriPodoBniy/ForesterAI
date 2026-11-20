@@ -519,6 +519,10 @@ UVT = '\tclass uvTransform\n\t{\n\t\taside[]={1,0,0};\n\t\tup[]={0,1,0};\n\t\tdi
 
 
 def stage(i, tex):
+    if tex.startswith('#(ai,64,64,1)fresnel'):
+        # the fresnel stage is a procedural lookup, not a UV-mapped texture: uvSource="none" and no uvTransform,
+        # as in Bohemia's DayZ-Samples (Test_ClothingRetexture/data/gorka_normal.rvmat)
+        return 'class Stage%d\n{\n\ttexture="%s";\n\tuvSource="none";\n};\n' % (i, tex)
     return 'class Stage%d\n{\n\ttexture="%s";\n\tuvSource="tex";\n%s};\n' % (i, tex, UVT)
 
 
