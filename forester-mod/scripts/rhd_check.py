@@ -297,9 +297,15 @@ for n in names:
     if x != y:
         diff.append(n)
         print('   %-18s %s -> %s' % (n, x, y))
-if sorted(diff) != sorted(['pos_driver', 'pos_driver_dir', 'pos_codriver', 'pos_codriver_dir',
-                           'seat_con_1_1', 'seat_con_2_1', 'seat_con_1_2', 'seat_con_2_2']):
+# The LHD model now has seat_con_* too (coordinator fix: without them nobody can get in): the rear ones are identical,
+# only the front pair swaps sides. Older LHD models without seat_con_* show all four as changed.
+if sorted(diff) not in (sorted(['pos_driver', 'pos_driver_dir', 'pos_codriver', 'pos_codriver_dir',
+                                'seat_con_1_1', 'seat_con_2_1']),
+                        sorted(['pos_driver', 'pos_driver_dir', 'pos_codriver', 'pos_codriver_dir',
+                                'seat_con_1_1', 'seat_con_2_1', 'seat_con_1_2', 'seat_con_2_2'])):
     err('memory: unexpected changed points %s' % diff)
+if not (mpt(B[mem], 'seat_con_1_1')[0] < 0 < mpt(B[mem], 'seat_con_2_1')[0]):
+    err('memory: RHD driver door point seat_con_1_1 not on the driver (-X) side')
 if not (pb[0] < 0 < mpt(B[mem], 'pos_codriver')[0]):
     err('memory: driver not on -X')
 for li in range(len(B)):

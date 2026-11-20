@@ -97,6 +97,15 @@ for c in sorted(set(re.findall(r'(?:getInPos|getInDir|proxyPos|actionSel)="([^"]
     if c.lower() not in allsel:
         err('crew point/selection %s not found in any LOD' % c)
 
+# vanilla CarScript.GetDoorConditionPointFromSelection / CanReachSeatFromDoors (carscript.c): without the seat_con_*
+# memory point of a seat, ActionGetInTransport is never offered for it (nobody can get in)
+SEAT_CON = {'seat_driver': 'seat_con_1_1', 'seat_codriver': 'seat_con_2_1',
+            'seat_cargo1': 'seat_con_1_2', 'seat_cargo2': 'seat_con_2_2'}
+for sel in sorted(set(re.findall(r'actionSel="([^"]+)"', cfg)) | ({'seat_driver', 'seat_codriver'} & allsel)):
+    con = SEAT_CON.get(sel.lower())
+    if con and con not in memsel:
+        err('Memory LOD has no %s (door condition point for %s): players cannot get into this seat' % (con, sel))
+
 for L in lods:
     if mlod.get_tag(L, '#Mass#') and not res_is(L, RES_GEOMETRY):
         err('#Mass# in non-Geometry LOD res=%g (binarize drops the mass)' % L.res)

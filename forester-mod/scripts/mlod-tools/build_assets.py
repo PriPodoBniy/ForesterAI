@@ -380,14 +380,17 @@ lo, hi = bb_of('trunk');    mp('axis_doors_trunk', (lo[0], hi[1], lo[2] + 0.05),
 # height ignored. forester.p3d has none of them (main-mod issue, see the report). The RHD model gets them, mapped by SEAT,
 # not by side: seat_con_1_1 (driver) stands outside the RIGHT front door. Each point: 0.5 m outside the door skin,
 # ground height, at the seat's z.
-if RHD:
-    for _name, _key, _seat in (('seat_con_1_1', 'door_2_1', drv), ('seat_con_2_1', 'door_1_1', codriver_pos),
-                               ('seat_con_1_2', 'door_1_2', cargo1_pos), ('seat_con_2_2', 'door_2_2', cargo2_pos)):
-        lo, hi = bb_of(_key)
-        assert (_seat[0] > 0) == (lo[0] + hi[0] > 0) and lo[2] < _seat[2] < hi[2], (_name, _key, lo, hi, _seat)
-        mp(_name, (hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, WHEEL_CY - WHEEL_R, _seat[2]))
-        log.append('RHD: %s outside %s at x=%.3f z=%.3f (door z %.3f..%.3f)'
-                   % (_name, _key, hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, _seat[2], lo[2], hi[2]))
+# Coordinator fix: the LHD model needs the same points (without them nobody can get into SUG_Forester at all), so they are
+# built for both variants; LHD maps them to the doors on the seat's own side (driver = left front door_1_1).
+_SEAT_CON = ((('seat_con_1_1', 'door_2_1', drv), ('seat_con_2_1', 'door_1_1', codriver_pos)) if RHD else
+             (('seat_con_1_1', 'door_1_1', drv), ('seat_con_2_1', 'door_2_1', codriver_pos))) + \
+            (('seat_con_1_2', 'door_1_2', cargo1_pos), ('seat_con_2_2', 'door_2_2', cargo2_pos))
+for _name, _key, _seat in _SEAT_CON:
+    lo, hi = bb_of(_key)
+    assert (_seat[0] > 0) == (lo[0] + hi[0] > 0) and lo[2] < _seat[2] < hi[2], (_name, _key, lo, hi, _seat)
+    mp(_name, (hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, WHEEL_CY - WHEEL_R, _seat[2]))
+    log.append('%s: %s outside %s at x=%.3f z=%.3f (door z %.3f..%.3f)'
+               % ('RHD' if RHD else 'LHD', _name, _key, hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, _seat[2], lo[2], hi[2]))
 
 # -------------------------------------------------------------------- 8. proxies in the resolution LODs
 Y = (0.0, 1.0, 0.0)
