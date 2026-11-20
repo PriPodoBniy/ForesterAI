@@ -27,3 +27,7 @@ __pycache__/
 
 # Claude Code agent worktrees (local only)
 .claude/worktrees/
+
+# Test results / kits produced by run_cycle.ps1 and make_test_kit.py
+forester-mod/SUG_test_results_*.zip
+SUG_Forester_TestKit*.zip

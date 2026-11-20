@@ -1,27 +1,162 @@
-﻿param([switch]$SkipAssets, [switch]$SkipSounds, [int]$MaxSeconds = 420)
+﻿<#
+.SYNOPSIS
+  SUG_Forester test cycle: [assets] -> [config] -> AddonBuilder (mod + sound PBO) -> DayZDiag test mission -> results zip.
+
+.DESCRIPTION
+  Portable: finds DayZ, DayZ Tools and Python by itself (Steam libraries, registry), paths can be passed explicitly.
+  Steps that need things a tester may not have are skipped automatically, using the committed files instead:
+    - models   (build_assets.py) need Python + forester-source\ForesterNoWhellBackUp.p3d
+    - config   (build_config.py) needs Python + the vanilla P:\DZ\vehicles\wheeled\config.cpp
+  At the end all logs are packed into forester-mod\SUG_test_results_<date>.zip - send that file back.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1
+  powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -SkipAssets
+  powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -NoBuild        # PBOs already in testmod\@SUG_Forester\Addons
+  powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -DayZ 'E:\SteamLibrary\steamapps\common\DayZ' -DayZTools 'E:\SteamLibrary\steamapps\common\DayZ Tools'
+#>
+param(
+    [switch]$SkipAssets,
+    [switch]$SkipConfig,
+    [switch]$SkipSounds,
+    [switch]$NoBuild,
+    [int]$MaxSeconds = 420,
+    [string]$DayZ = '',
+    [string]$DayZTools = '',
+    [string]$Python = ''
+)
 $ErrorActionPreference = 'Continue'
-$tools = 'D:\ForesterAI\forester-mod\scripts\mlod-tools'
-$sc = 'D:\ForesterAI\forester-mod\build-assets'; New-Item -ItemType Directory -Force $sc | Out-Null
-$py = 'D:\Steam\steamapps\common\Blender\5.2\python\bin\python.exe'
-$pbo = 'D:\ForesterAI\forester-mod\PBO\SUG_Forester'
-if (-not $SkipAssets) {
-    & $py -I "$tools\build_assets.py" "$tools\fbx_data.json" "$sc\assets" | Select-Object -Last 3
-    Copy-Item "$sc\assets\forester*.p3d" "$pbo\vehicles" -Force
+
+$mod      = Split-Path -Parent $PSScriptRoot                 # ...\forester-mod
+$tools    = Join-Path $PSScriptRoot 'mlod-tools'
+$pbo      = Join-Path $mod 'PBO\SUG_Forester'
+$assets   = Join-Path $mod 'build-assets\assets'
+$out      = Join-Path $mod 'build-0.2'
+$tmp      = Join-Path $mod 'build-temp-0.2'
+$include  = Join-Path $mod 'include.lst'
+$abLog    = Join-Path $mod 'build-ab.log'
+$testMod  = Join-Path $mod 'testmod\@SUG_Forester'
+$addons   = Join-Path $testMod 'Addons'
+$mission  = Join-Path $mod 'testmission\SUG_Test.ChernarusPlus'
+$prof     = Join-Path $mod 'testprofile'
+$srcP3d   = Join-Path (Split-Path -Parent $mod) 'forester-source\ForesterNoWhellBackUp.p3d'
+$stamp    = Get-Date -Format 'yyyyMMdd-HHmmss'
+$runLog   = Join-Path $mod "build-temp\run_cycle_$stamp.txt"
+
+if ($mod -match '\s' -or $mod -match '[^\x20-\x7E]') {
+    "ERROR: the folder path contains spaces or non-latin letters: $mod"
+    "DayZ cannot take such a -mod / -mission path. Move the folder to e.g. C:\SUGTest and run again."
+    return
 }
-& $py -I "$tools\build_config.py" $pbo | Select-Object -Last 2
-foreach ($d in 'D:\ForesterAI\forester-mod\build-0.2', 'D:\ForesterAI\forester-mod\build-temp-0.2') { Get-ChildItem $d -Force | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Recurse } }
-& 'D:\Steam\steamapps\common\DayZ Tools\Bin\AddonBuilder\AddonBuilder.exe' $pbo 'D:\ForesterAI\forester-mod\build-0.2' -prefix=SUG_Forester -temp='D:\ForesterAI\forester-mod\build-temp-0.2' -toolsDirectory='D:\Steam\steamapps\common\DayZ Tools' -include='D:\ForesterAI\forester-mod\include.lst' -clear | Out-File 'D:\ForesterAI\forester-mod\build-ab.log' -Encoding utf8
-$ok = Select-String -Path 'D:\ForesterAI\forester-mod\build-ab.log' -Pattern 'Build Successful' -Quiet
-"build ok: $ok"
-if (-not $ok) { Get-Content 'D:\ForesterAI\forester-mod\build-ab.log' | Select-Object -Last 8; return }
-Copy-Item 'D:\ForesterAI\forester-mod\build-0.2\SUG_Forester.pbo' 'D:\ForesterAI\forester-mod\testmod\@SUG_Forester\Addons\' -Force
-# second addon: SUG_Forester_Sounds.pbo (engine/tyre loops), skip with -SkipSounds
-if (-not $SkipSounds) { & (Join-Path $PSScriptRoot 'build_sounds.ps1') -Python $py | Select-Object -Last 4 }
+New-Item -ItemType Directory -Force (Join-Path $mod 'build-temp') | Out-Null
+Start-Transcript -Path $runLog | Out-Null
+
+function Find-First([string[]]$cands) {
+    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c -ErrorAction SilentlyContinue)) { return $c } }
+    return ''
+}
+
+# ---- Steam libraries (registry + libraryfolders.vdf + common places) ---------------------------------------
+$libs = New-Object System.Collections.Generic.List[string]
+foreach ($k in 'HKCU:\Software\Valve\Steam', 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam') {
+    try {
+        $p = Get-ItemProperty -Path $k -ErrorAction Stop
+        foreach ($v in $p.SteamPath, $p.InstallPath) { if ($v) { $libs.Add(($v -replace '/', '\')) } }
+    } catch { }
+}
+foreach ($v in 'D:\Steam', "${env:ProgramFiles(x86)}\Steam", 'C:\Program Files (x86)\Steam', 'D:\SteamLibrary', 'E:\SteamLibrary', 'F:\SteamLibrary') { $libs.Add($v) }
+foreach ($root in @($libs)) {
+    if (-not $root) { continue }
+    $vdf = [IO.Path]::Combine($root, 'steamapps\libraryfolders.vdf')
+    if (Test-Path -LiteralPath $vdf) {
+        foreach ($m in [regex]::Matches((Get-Content $vdf -Raw), '"path"\s+"([^"]+)"')) { $libs.Add(($m.Groups[1].Value -replace '\\\\', '\')) }
+    }
+}
+$libs = @($libs | Select-Object -Unique)
+
+if (-not $DayZ) { $DayZ = Find-First ($libs | ForEach-Object { [IO.Path]::Combine($_, 'steamapps\common\DayZ') }) }
+if (-not $DayZTools) {
+    $cands = @()
+    foreach ($k in 'HKCU:\Software\Bohemia Interactive\Dayz Tools', 'HKLM:\SOFTWARE\WOW6432Node\Bohemia Interactive\Dayz Tools') {
+        try { $v = (Get-ItemProperty -Path $k -ErrorAction Stop).path; if ($v) { $cands += $v } } catch { }
+    }
+    $cands += ($libs | ForEach-Object { [IO.Path]::Combine($_, 'steamapps\common\DayZ Tools') })
+    $DayZTools = Find-First $cands
+}
+if (-not $Python) {
+    $Python = Find-First ($libs | ForEach-Object { [IO.Path]::Combine($_, 'steamapps\common\Blender\5.2\python\bin\python.exe') })
+    if (-not $Python) {
+        foreach ($n in 'python', 'py') {
+            $c = Get-Command $n -ErrorAction SilentlyContinue
+            if ($c -and $c.Source -notmatch 'WindowsApps') { $Python = $c.Source; break }
+        }
+    }
+}
+$diag = if ($DayZ) { [IO.Path]::Combine($DayZ, 'DayZDiag_x64.exe') } else { '' }
+$ab   = if ($DayZTools) { [IO.Path]::Combine($DayZTools, 'Bin\AddonBuilder\AddonBuilder.exe') } else { '' }
+
+"=== environment"
+"mod        : $mod"
+"DayZ       : $DayZ"
+"DayZDiag   : $diag  exists=$([bool]($diag -and (Test-Path $diag)))"
+"DayZ Tools : $DayZTools"
+"AddonBuild : $ab  exists=$([bool]($ab -and (Test-Path $ab)))"
+"Python     : $Python"
+if (-not ($diag -and (Test-Path $diag))) { "ERROR: DayZDiag_x64.exe not found. Pass -DayZ '<path to DayZ folder>'."; Stop-Transcript | Out-Null; return }
+
+if (-not $NoBuild) {
+    if (-not ($ab -and (Test-Path $ab))) { "ERROR: AddonBuilder not found. Install DayZ Tools (Steam) or pass -DayZTools, or use -NoBuild with ready PBOs."; Stop-Transcript | Out-Null; return }
+
+    # ---- 1. models (optional) ---------------------------------------------------------------------------
+    if ($SkipAssets) { "assets     : skipped (-SkipAssets), using committed p3d" }
+    elseif (-not $Python) { "assets     : skipped (no Python), using committed p3d" }
+    elseif (-not (Test-Path $srcP3d)) { "assets     : skipped (no $srcP3d), using committed p3d" }
+    else {
+        New-Item -ItemType Directory -Force $assets | Out-Null
+        & $Python -I (Join-Path $tools 'build_assets.py') (Join-Path $tools 'fbx_data.json') $assets | Select-Object -Last 3
+        Copy-Item (Join-Path $assets 'forester*.p3d') (Join-Path $pbo 'vehicles') -Force
+    }
+
+    # ---- 2. config (optional, needs the vanilla config on P:) ------------------------------------------------
+    $van = if ($env:SUG_DZ_WHEELED_CONFIG) { $env:SUG_DZ_WHEELED_CONFIG } else { 'P:\DZ\vehicles\wheeled\config.cpp' }
+    if ($SkipConfig) { "config     : skipped (-SkipConfig), using committed config.cpp/model.cfg" }
+    elseif (-not $Python) { "config     : skipped (no Python), using committed config.cpp/model.cfg" }
+    elseif (-not (Test-Path $van)) { "config     : skipped (no $van), using committed config.cpp/model.cfg" }
+    else { & $Python -I (Join-Path $tools 'build_config.py') $pbo | Select-Object -Last 2 }
+
+    # ---- 3. AddonBuilder: SUG_Forester.pbo ---------------------------------------------------------------
+    foreach ($d in $out, $tmp) {
+        New-Item -ItemType Directory -Force $d | Out-Null
+        Get-ChildItem $d -Force | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Recurse }
+    }
+    & $ab $pbo $out -prefix=SUG_Forester -temp="$tmp" -toolsDirectory="$DayZTools" -include="$include" -clear | Out-File $abLog -Encoding utf8
+    $ok = Select-String -Path $abLog -Pattern 'Build Successful' -Quiet
+    "build ok   : $ok"
+    if (-not $ok) {
+        Get-Content $abLog | Select-Object -Last 15
+        "HINT: errors about missing \dz\... files usually mean the P: project drive is not mounted / game data not extracted (DayZ Tools launcher)."
+        Stop-Transcript | Out-Null; return
+    }
+    New-Item -ItemType Directory -Force $addons | Out-Null
+    Copy-Item (Join-Path $out 'SUG_Forester.pbo') $addons -Force
+
+    # ---- 4. second addon: SUG_Forester_Sounds.pbo (engine/tyre loops), skip with -SkipSounds ------------------
+    if (-not $SkipSounds) {
+        $sArgs = @{ DayZTools = $DayZTools; AddonsDir = $addons }
+        if ($Python) { $sArgs.Python = $Python } else { $sArgs.SkipCheck = $true }
+        & (Join-Path $PSScriptRoot 'build_sounds.ps1') @sArgs | Select-Object -Last 4
+    }
+}
+"=== PBOs used"
+Get-ChildItem $addons -Filter *.pbo -ErrorAction SilentlyContinue | ForEach-Object { '  {0,-28} {1,10:N0} bytes  {2}' -f $_.Name, $_.Length, $_.LastWriteTime }
+
+# ---- 5. DayZDiag test mission (spawns the cars itself, prints SUGTEST lines, exits) ---------------------------
 Get-Process -Name DayZDiag_x64 -ErrorAction SilentlyContinue | Stop-Process -Force
-$prof = 'D:\ForesterAI\forester-mod\testprofile'
+New-Item -ItemType Directory -Force $prof | Out-Null
 Get-ChildItem $prof -File | ForEach-Object { Remove-Item $_.FullName -Force }
-$p = Start-Process -FilePath 'D:\Steam\steamapps\common\DayZ\DayZDiag_x64.exe' -WorkingDirectory 'D:\Steam\steamapps\common\DayZ' -ArgumentList @('-mod=D:\ForesterAI\forester-mod\testmod\@SUG_Forester', '-mission=D:\ForesterAI\forester-mod\testmission\SUG_Test.ChernarusPlus', "-profiles=$prof", '-doLogs', '-nosplash', '-noPause', '-noBenchmark', '-window') -PassThru
+$p = Start-Process -FilePath $diag -WorkingDirectory $DayZ -ArgumentList @("-mod=$testMod", "-mission=$mission", "-profiles=$prof", '-doLogs', '-nosplash', '-noPause', '-noBenchmark', '-window') -PassThru
 $t = ''
+$pr = $null
 for ($i = 0; $i -lt ($MaxSeconds / 10); $i++) {
     Start-Sleep 10
     $pr = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
@@ -32,13 +167,29 @@ for ($i = 0; $i -lt ($MaxSeconds / 10); $i++) {
 "game exited=$(-not $pr) title='$t' secs=$($i*10)"
 Start-Sleep 3
 Get-Process -Name DayZDiag_x64 -ErrorAction SilentlyContinue | Stop-Process -Force
-$rpt = (Get-ChildItem $prof -Filter *.RPT | Select-Object -First 1).FullName
+
 "=== SUGTEST / script errors"
-Get-Content (Get-ChildItem $prof -Filter script_*.log | Select-Object -First 1).FullName | Select-String 'SUGTEST|SCRIPT\s+\(E\)|Can.t compile' | ForEach-Object Line
-"=== error.log after car creation + RPT mentions"
-$e = (Get-ChildItem $prof -Filter error_*.log | Select-Object -First 1).FullName
-$l = Get-Content $e; $i = 0; for ($k = 0; $k -lt $l.Count; $k++) { if ($l[$k] -match "Load entity type 'SUG_Forester'") { $i = $k; break } }
-$l[$i..($l.Count - 1)] | Where-Object { $_ -notmatch 'AUDIO|RESOURCES \(E\)|Leaked|Total Leaks|Destroying|Cleaning' } | Select-Object -First 60
-Select-String -Path $rpt -Pattern 'sug_forester|SUG_Forester' -CaseSensitive:$false | Where-Object { $_.Line -notmatch 'PBO Load|FileSystem|=====|ANIMATION|^==|defines' } | Select-Object -First 30 | ForEach-Object Line
+$sl = Get-ChildItem $prof -Filter script_*.log | Select-Object -First 1
+if ($sl) { Get-Content $sl.FullName | Select-String 'SUGTEST|SCRIPT\s+\(E\)|Can.t compile' | ForEach-Object Line } else { "no script log" }
+"=== error.log after car creation"
+$el = Get-ChildItem $prof -Filter error_*.log | Select-Object -First 1
+if ($el) {
+    $l = @(Get-Content $el.FullName); $s = 0
+    for ($k = 0; $k -lt $l.Count; $k++) { if ($l[$k] -match "Load entity type 'SUG_Forester'") { $s = $k; break } }
+    if ($l.Count) { $l[$s..($l.Count - 1)] | Where-Object { $_ -notmatch 'AUDIO|RESOURCES \(E\)|Leaked|Total Leaks|Destroying|Cleaning' } | Select-Object -First 60 }
+} else { "no error log" }
+"=== RPT mentions"
+$rpt = Get-ChildItem $prof -Filter *.RPT | Select-Object -First 1
+if ($rpt) {
+    Select-String -Path $rpt.FullName -Pattern 'sug_forester|SUG_Forester' | Where-Object { $_.Line -notmatch 'PBO Load|FileSystem|=====|ANIMATION|^==|defines' } | Select-Object -First 30 | ForEach-Object Line
+}
 
-
+# ---- 6. results zip --------------------------------------------------------------------------------------
+Stop-Transcript | Out-Null
+$zip = Join-Path $mod "SUG_test_results_$stamp.zip"
+$files = @(Get-ChildItem $prof -File | Where-Object { $_.Extension -in '.log', '.RPT', '.rpt', '.mdmp' -and $_.Length -lt 50MB }) + @(Get-Item $runLog)
+if (Test-Path $abLog) { $files += Get-Item $abLog }
+Compress-Archive -Path ($files | ForEach-Object FullName) -DestinationPath $zip -Force
+""
+"RESULTS: $zip"
+"Send this zip back."
