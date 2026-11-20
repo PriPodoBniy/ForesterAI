@@ -98,6 +98,10 @@ for i, (a, b) in enumerate(zip(A, B)):
                 err('LOD %d tag %s has %d bytes, expected %d' % (i, t[1], len(t[2]), len(b.pts) + len(b.faces)))
 RC = None
 mem = [k for k, L in enumerate(B) if abs(L.res - 1e15) < 1e9][0]
+# Model scale relative to the source units the boxes below were measured in (build_assets.py SCALE, scale workstream step 3):
+# rear axle z / 2.26 (1.0 for a pre-scale build, 0.5586 at real size). Every hard-coded position / size below is multiplied by K.
+K = round([A[mem].pts[i][2] for i in mlod.sel_points(A[mem], 'wheel_1_2_damper_land')][0] / 2.26, 6)
+print('scale     : K = %.6f (rear axle z / 2.26)' % K)
 
 
 def mpt(L, n):
@@ -107,6 +111,9 @@ def mpt(L, n):
 
 pa, pb = mpt(A[mem], 'pos_driver'), mpt(B[mem], 'pos_driver')
 RC = round((pa[0] + pb[0]) / 2.0, 4)       # mirror plane recovered from the driver point (build: paint bbox centre)
+if K != 1.0:   # scaled model: the plane is -0.0127 * K, not a 4-decimal number; recover it exactly from the crew_driver proxy
+    _cd = 'proxy:\\dz\\vehicles\\wheeled\\proxies\\crew_driver.001'   # origin, which the build mirrors across the plane
+    RC = sum(L.pts[L.faces[mlod.sel_faces(L, _cd)[0]]['verts'][0][0]][0] for L in (A[0], B[0])) / 2.0
 
 
 def cross(a, b):
@@ -202,8 +209,8 @@ def faces_in(L, x0, x1, y0, y1, z0, z1, tex=INT_TEX):
     return out
 
 
-drv_seat = faces_in(a, 0.30, 1.15, 0.6, 1.9, 0.03, 0.51)
-cod_seat = faces_in(a, -1.15, -0.30, 0.6, 1.9, 0.03, 0.51)
+drv_seat = faces_in(a, 0.30 * K, 1.15 * K, 0.6 * K, 1.9 * K, 0.03 * K, 0.51 * K)
+cod_seat = faces_in(a, -1.15 * K, -0.30 * K, 0.6 * K, 1.9 * K, 0.03 * K, 0.51 * K)
 grid = {}
 for fi in cod_seat:
     c = cen(a, a.faces[fi]); grid.setdefault(tuple(int(x * 20) for x in c), []).append(fi)
@@ -240,7 +247,7 @@ print('            nearest-centroid match: %d faces (max centroid distance %.4f 
          sang[len(sang) // 2], sang[int(len(sang) * 0.95)]))
 if angs[len(angs) // 2] > 1.0:
     err('mirrored seat normals do not match the original passenger seat')
-wheel = faces_in(a, 0.34, 1.13, 1.25, 1.98, -0.91, -0.52)
+wheel = faces_in(a, 0.34 * K, 1.13 * K, 1.25 * K, 1.98 * K, -0.91 * K, -0.52 * K)
 xa = sum(cen(a, a.faces[fi])[0] for fi in wheel) / len(wheel); xb = sum(cen(b, b.faces[fi])[0] for fi in wheel) / len(wheel)
 print('wheel     : steering wheel area (%d faces) centroid x LHD %.4f -> RHD %.4f' % (len(wheel), xa, xb))
 for tag, L in (('LHD', a), ('RHD', b)):
@@ -279,13 +286,13 @@ def gauges(L):
     return sorted(out, key=lambda r: -r[0])
 
 
-for tag, L, dx in (('LHD', a, 0.7274), ('RHD', b, -0.7528)):
+for tag, L, dx in (('LHD', a, 0.7274 * K), ('RHD', b, -0.7528 * K)):
     print('dials %s (sorted by x, larger x = driver\'s left; driver at x=%+.3f):' % (tag, dx))
     for r in gauges(L):
         print('   x %+.4f %-6s %-6s %2d faces  u %.4f..%.4f v %.4f..%.4f  corr(u,x) %+.2f corr(v,y) %+.2f'
-              % (r[0], 'big' if r[1] > 0.1 else 'small', r[2], r[3], r[4][0], r[4][1], r[4][2], r[4][3], r[5], r[6]))
+              % (r[0], 'big' if r[1] > 0.1 * K else 'small', r[2], r[3], r[4][0], r[4][1], r[4][2], r[4][3], r[5], r[6]))
 g = gauges(b)
-big = [r[2] for r in g if r[1] > 0.1]; small = [r[2] for r in g if r[1] <= 0.1]
+big = [r[2] for r in g if r[1] > 0.1 * K]; small = [r[2] for r in g if r[1] <= 0.1 * K]
 if big != ['tacho', 'speedo'] or small != ['temp', 'fuel'] or any(r[5] > -0.99 or r[6] > -0.99 for r in g) \
         or any(r[0] > 0 for r in g):
     err('RHD dials: roles/cells/orientation wrong: %s' % [(round(r[0], 3), r[2]) for r in g])

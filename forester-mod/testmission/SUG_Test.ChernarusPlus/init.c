@@ -118,7 +118,7 @@ class SUGTestRunner
 	void ReportChecks()
 	{
 		// 1. Forward direction: where does vanilla put its FRONT wheels (wheel_1_x) and engine? Compare the Z sign
-		//    with ours. Our front wheels are at z = -2.26. If the Niva's front axle has positive Z, DayZ forward is +Z.
+		//    with ours. Our front wheels are at z = -1.262 (real-size model; -2.26 before the scale step). If the Niva's front axle has positive Z, DayZ forward is +Z.
 		Print("SUGTEST: dir FOREST dirWS " + m_Car.GetDirection() + " enginePos " + m_Car.GetEnginePos() + " wheel_1_1_axis " + m_Car.GetMemoryPointPos("wheel_1_1_axis") + " wheel_1_2_axis " + m_Car.GetMemoryPointPos("wheel_1_2_axis"));
 		if (m_Niva)
 		{
@@ -228,7 +228,7 @@ class SUGTestRunner
 	}
 
 	// Clean suspension test on the bare car (no wheels, so no wheel simulation overwrites the phase):
-	// damper phase 0 -> wait -> 1; wheel_1_1 must move up by 0.223 m in model Y (see docs/reports/model.md).
+	// damper phase 0 -> wait -> 1; wheel_1_1 must move up by 0.1245 m in model Y (= travelMaxDown 0.0603 + travelMaxUp 0.0642; 0.223 before the scale step) (see docs/reports/model.md).
 	void DamperProbe()
 	{
 		if (!m_Bare)
@@ -246,7 +246,7 @@ class SUGTestRunner
 
 	void DamperProbe3()
 	{
-		Print("SUGTEST: damperprobe phase " + m_Bare.GetAnimationPhase("damper_1_1") + " wheel_1_1 " + m_Bare.GetSelectionPositionMS("wheel_1_1") + " (expect Y +0.223 vs previous line)");
+		Print("SUGTEST: damperprobe phase " + m_Bare.GetAnimationPhase("damper_1_1") + " wheel_1_1 " + m_Bare.GetSelectionPositionMS("wheel_1_1") + " (expect Y +0.1245 vs previous line)");
 	}
 
 	// ---- needle source normalisation probes (test run 1 left these open): start the engine, read rpm; give forward speed, read speed.
@@ -286,7 +286,7 @@ class SUGTestRunner
 	//   rate ~ v/R          -> source = radians: maxValue=2*pi is right (wheel turns at ground speed)
 	//   rate ~ v/(2*pi*R)   -> source = revolutions: set maxValue=1 back in model.cfg (WHEEL_SPIN_PERIOD)
 	//   raw steps always within 0..1 or the phase never changes -> the getter does not see this engine source (look in game)
-	static const float WHEEL_R_CFG = 0.6332;	// = SUG_Forester_Wheel radius in config.cpp; keep in sync
+	static const float WHEEL_R_CFG = 0.3537;	// = SUG_Forester_Wheel radius in config.cpp; keep in sync
 	static const int WHEEL_PROBE_N = 12;
 	int m_WpI;
 	int m_WpT0;

@@ -28,6 +28,21 @@ WHEEL_R_FBX = 0.589        # radius of the supplied wheel FBX (1.178 m dia)
 OLD_WHEEL = os.environ.get('SUG_OLD_WHEEL') == '1'
 WHEEL_R = WHEEL_R_FBX if OLD_WHEEL else 0.6332
 WHEEL_MESH_K = WHEEL_R / WHEEL_R_FBX
+# REAL SIZE (scale workstream, step 3): everything below is built in the source's units (car ~1.79x real), then ONE uniform
+# scale SCALE is applied to every written p3d at the very end (block 12). SCALE = real tyre radius / model tyre radius:
+# 215/70R16 = 0.2032 + 0.70 * 0.215 = 0.3537 m -> 0.3537 / 0.6332 = 0.55859 (wheelbase 4.52 -> 2.525 = real SF5).
+# Rollback: SUG_NO_SCALE=1 reproduces the pre-scale build byte-for-byte.
+NO_SCALE = os.environ.get('SUG_NO_SCALE') == '1'
+TYRE_R_REAL = 0.3537
+SCALE = 1.0 if NO_SCALE else TYRE_R_REAL / WHEEL_R
+# Get-in points are about the PLAYER, not the car: after scaling they keep absolute offsets from the door skin (pre-scale
+# value = absolute / SCALE). pos_* (where the player stands / is put on exit) 0.50 m outside the door (vanilla-like: the
+# real-size reference cars have their pos_driver 0.5-0.65 m outside the body; it was 0.35 m on the 1.8x model), _dir
+# 0.30 m toward the car, 0.05 m above ground; seat_con_* (CanReachSeatFromDoors, 1.0 m radius) stays 0.50 m outside.
+DOOR_POS_OUT = 0.35 if NO_SCALE else 0.50 / SCALE
+DOOR_POS_DIR = 0.30 / SCALE
+DOOR_POS_DY = 0.05 / SCALE
+DOOR_CON_OUT = 0.50 / SCALE
 WHEEL_W = 0.404
 WHEEL_MASS = 20.0          # kg in the wheel item's Geometry LOD (both reference mods use 20)
 WHEEL_CY = -1.103          # wheel centre height in model space (before lift)
@@ -393,9 +408,9 @@ _SEAT_CON = ((('seat_con_1_1', 'door_2_1', drv), ('seat_con_2_1', 'door_1_1', co
 for _name, _key, _seat in _SEAT_CON:
     lo, hi = bb_of(_key)
     assert (_seat[0] > 0) == (lo[0] + hi[0] > 0) and lo[2] < _seat[2] < hi[2], (_name, _key, lo, hi, _seat)
-    mp(_name, (hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, WHEEL_CY - WHEEL_R, _seat[2]))
+    mp(_name, (hi[0] + DOOR_CON_OUT if _seat[0] > 0 else lo[0] - DOOR_CON_OUT, WHEEL_CY - WHEEL_R, _seat[2]))
     log.append('%s: %s outside %s at x=%.3f z=%.3f (door z %.3f..%.3f)'
-               % ('RHD' if RHD else 'LHD', _name, _key, hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, _seat[2], lo[2], hi[2]))
+               % ('RHD' if RHD else 'LHD', _name, _key, hi[0] + DOOR_CON_OUT if _seat[0] > 0 else lo[0] - DOOR_CON_OUT, _seat[2], lo[2], hi[2]))
 
 # -------------------------------------------------------------------- R1c. get-in points pos_* OUTSIDE the doors (both variants)
 # Vanilla/working mods (Land Rover pos_driver x=+1.54, TrailTester x=+1.50) put pos_X outside the door with pos_X_dir pointing
@@ -408,10 +423,10 @@ for _name, _key, _seat in _SEAT_CON:
     _pn = {'seat_con_1_1': 'pos_driver', 'seat_con_2_1': 'pos_codriver', 'seat_con_1_2': 'pos_cargo1', 'seat_con_2_2': 'pos_cargo2'}[_name]
     lo, hi = bb_of(_key)
     _sg = 1 if _seat[0] > 0 else -1
-    _x = hi[0] + 0.35 if _sg > 0 else lo[0] - 0.35
-    _p = (_x, WHEEL_CY - WHEEL_R + 0.05, _seat[2])
-    mp(_pn, _p); mp(_pn + '_dir', (_x - _sg * 0.3, _p[1], _p[2]))
-    log.append('%s: %s outside %s at %s, dir x=%.3f' % ('RHD' if RHD else 'LHD', _pn, _key, [round(v, 3) for v in _p], _x - _sg * 0.3))
+    _x = hi[0] + DOOR_POS_OUT if _sg > 0 else lo[0] - DOOR_POS_OUT   # step 3: absolute after SCALE
+    _p = (_x, WHEEL_CY - WHEEL_R + DOOR_POS_DY, _seat[2])
+    mp(_pn, _p); mp(_pn + '_dir', (_x - _sg * DOOR_POS_DIR, _p[1], _p[2]))
+    log.append('%s: %s outside %s at %s, dir x=%.3f' % ('RHD' if RHD else 'LHD', _pn, _key, [round(v, 3) for v in _p], _x - _sg * DOOR_POS_DIR))
 
 # -------------------------------------------------------------------- 8. proxies in the resolution LODs
 Y = (0.0, 1.0, 0.0)
@@ -474,7 +489,7 @@ for L in (R0, R1):
 OLD_HUBS = os.environ.get('SUG_OLD_HUBS') == '1'
 WHEEL_SRC_C = (WHEEL_X, WHEEL_CY, 4.6125)     # where the FBX wheel sits in the source scene (was cx, cy, cz of section 11)
 WHEEL_PART_FACES = {'tyre': 1856, 'rim': 2222, 'nuts': 300, 'disc': 508, 'caliper': 1530, 'hub': 64}   # measured, asserted
-STRUT_TRAVEL = {'1': (0.115, 0.108), '2': (0.206, 0.138)}   # axle digit -> (travelMaxUp, travelMaxDown) of config.cpp
+STRUT_TRAVEL = {'1': (0.115, 0.108), '2': (0.206, 0.138)}   # (travelMaxUp, travelMaxDown) of config.cpp / SCALE (pre-scale units)
 STRUT_TOP_GAP = 0.06        # top mount centre this far below the wheel-arch lip top (measured from the body per axle)
 
 
@@ -1478,6 +1493,45 @@ def build_wheel(name, squash=1.0):
 
 build_wheel('forester_wheel.p3d')
 build_wheel('forester_wheel_destroyed.p3d', squash=0.78)
+
+# ==================================================================== 12. REAL SIZE: one uniform scale of every written model
+# (scale workstream, step 3; constants SCALE / TYRE_R_REAL / DOOR_* at the top). Every point of every LOD is multiplied by
+# SCALE about the model's own origin: the body about (0, 0, 0) = ground under the wheelbase midpoint, symmetric to the
+# WHEELS (x = +-1.228), so the paint symmetry plane x = -0.0127 becomes -0.0071 (the RHD mirror plane follows, rhd_check
+# recovers it from the data); items (doors, hood, trunk, wheels) about their own origin, which is where their proxies sit.
+# Normals are unchanged (uniform scale), #Mass# is kg per point (unchanged; the centre of mass scales with the points).
+# Three things keep ABSOLUTE sizes (their scaled length would mean something else):
+#   - proxy triangles (origin scaled; the up/dir vectors keep their 2 m / 1 m: the triangle only carries orientation)
+#   - Memory damper_X_Y_axis: exactly 1.000 m (model.cfg translation offsets are in axis lengths = metres)
+#   - Memory dial_*_axis: 0.01 m (needle axes; rhd_check checks the length)
+# Door get-in points were placed with pre-divided offsets (DOOR_* above) so they come out absolute too.
+def scale_model(path):
+    lods_ = mlod.parse(path)
+    for L in lods_:
+        old = [tuple(p[:3]) for p in L.pts]
+        for p in L.pts:
+            p[0] *= SCALE; p[1] *= SCALE; p[2] *= SCALE
+        for t in L.tags:
+            if t[1].startswith('proxy:'):
+                for fi in range(len(L.faces)):
+                    if t[2][len(L.pts) + fi]:
+                        vs = [v[0] for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+                        for q in vs[1:]:
+                            for c in range(3):
+                                L.pts[q][c] = L.pts[vs[0]][c] + (old[q][c] - old[vs[0]][c])
+            elif abs(L.res - 1e15) < 1e9 and _re.match(r'^(damper_\d_\d|dial_\w+)_axis$', t[1]):
+                a, b = [i for i in range(len(L.pts)) if t[2][i]]
+                for c in range(3):
+                    L.pts[b][c] = L.pts[a][c] + (old[b][c] - old[a][c])
+    mlod.write(lods_, path)
+
+
+if not NO_SCALE:
+    for _fn in ['forester_rhd.p3d' if RHD else 'forester.p3d'] + ['forester_%s.p3d' % k for k in SLOT] + \
+            ['forester_wheel.p3d', 'forester_wheel_destroyed.p3d']:
+        scale_model(os.path.join(OUT, _fn))
+    log.append('REAL SIZE: all models scaled by %.6f (tyre %.4f -> %.4f m, wheelbase %.3f -> %.4f m, wheel centre y %.4f m)'
+               % (SCALE, WHEEL_R, WHEEL_R * SCALE, WHEEL_Z_R - WHEEL_Z_F, (WHEEL_Z_R - WHEEL_Z_F) * SCALE, WHEEL_R * SCALE))
 
 open(os.path.join(OUT, 'build_assets_rhd.log' if RHD else 'build_assets.log'), 'w').write('\n'.join(log) + '\nDY=%.4f DZ=%.4f\n' % (DY, DZ))
 print('\n'.join(log))
