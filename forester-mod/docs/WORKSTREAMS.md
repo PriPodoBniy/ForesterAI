@@ -55,10 +55,10 @@ powershell -File forester-mod\scripts\run_cycle.ps1     # assets -> config -> Ad
 
 | Поток | Статус | В хабе | Нужно проверить в игре |
 |---|---|---|---|
-| model | готово | да (0e606d0) + `CfgNonAIVehicles` от координатора | пересобрать PBO; RPT без `Proxy ... not found in FireGeometry`; колёса/двери/капот/багажник ВИДНЫ на кузове; подвеска двигает колёса (`SUGTEST selpos`) |
+| model | готово, 2-й заход (UV салона/днища/стёкол, `refill`) тоже | да (0e606d0, f1e60d9) + `CfgNonAIVehicles` от координатора | пересобрать PBO; RPT без `Proxy ... not found in FireGeometry`; колёса/двери/капот/багажник ВИДНЫ на кузове; подвеска двигает колёса (`SUGTEST selpos`) |
 | sounds | Stage A готов, Stage B ждёт согласия на закачки | да (2bc8493) | собрать `build_sounds.ps1`, ехать: мотор Rpm0–5, шины, дождь; RPT без ошибок soundset; `verify_vanilla_soundsets.ps1` на P: |
 | gameplay | готово | да (f7c180e) | **сначала: не едет ли задом** (перед у модели -Z, у ванили, похоже, +Z); заправка у правого заднего крыла; скорости по передачам 55/98/140/197 км/ч |
-| textures | в работе | — | — |
+| textures | готово | да (d57e623) | `convert_textures.ps1` (PNG→PAA), пересобрать; кузов двухцветный 406/49B; блик краски (SMDI исправлены); превью в `textures-src/previews/` |
 | release | готово | да (8f3a747) | `scripts/sign_release.ps1` прогнать на Windows (путь к DsUtils) |
 
 ## Открытые вопросы к владельцу (сводка)
@@ -69,3 +69,5 @@ powershell -File forester-mod\scripts\run_cycle.ps1     # assets -> config -> Ad
 3. **Масса компонентов Geometry**: 21 из 23 компонентов без массы (`docs/reports/model.md`).
 4. **Закачка звуков** для Stage B: вопрос и список в `docs/reports/sounds.md`.
 5. **Крутящий момент** 400 Нм против 309 у настоящего SF5: предложения A/B в `docs/physics-analysis.md`.
+6. **Текстуры салона/днища/стёкол**: сгенерированы ещё на вырожденных UV (однотонные). UV в хабе уже исправлены — можно перегенерировать нормальные.
+7. **24 «стеклянные» грани багажника** с вырожденным UV, похоже, получили не тот материал при сборке (`docs/reports/model.md`).
