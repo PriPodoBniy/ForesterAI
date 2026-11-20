@@ -550,8 +550,10 @@ rvmat('forester_chassis', W + 'forester_chassis_nohq.paa', W + 'forester_chassis
 rvmat('forester_chassis_damage', W + 'forester_chassis_nohq.paa', W + 'forester_chassis_smdi.paa', spec=(0.15, 0.15, 0.15, 1), power=40)
 rvmat('forester_chassis_destruct', W + 'forester_chassis_nohq.paa', W + 'forester_chassis_smdi.paa', col=W + 'forester_chassis_destruct_co.paa', spec=(0.05, 0.05, 0.05, 1), power=20)
 rvmat('forester_interior', W + 'forester_interior_nohq.paa', W + 'forester_interior_smdi.paa', as_=W + 'forester_interior_as.paa', spec=(0.15, 0.15, 0.15, 1), power=30)
-rvmat('forester_dashboard', W + 'forester_interior_nohq.paa', W + 'forester_interior_smdi.paa', as_=W + 'forester_interior_as.paa', spec=(0.15, 0.15, 0.15, 1), power=30)
-rvmat('forester_dashboard_on', W + 'forester_interior_nohq.paa', W + 'forester_interior_smdi.paa', as_=W + 'forester_interior_as.paa', spec=(0.15, 0.15, 0.15, 1), power=30, emm=(0.9, 0.55, 0.1, 6))
+# light_dashboard = the instrument cluster faces, textured with forester_gauges_co (own UV atlas), so the interior
+# atlas normal/smdi/ambient-shadow maps must NOT be used here (they would be sampled with the gauge UVs): flat defaults
+rvmat('forester_dashboard', None, None, spec=(0.08, 0.08, 0.08, 1), power=30)
+rvmat('forester_dashboard_on', None, None, spec=(0.08, 0.08, 0.08, 1), power=30, emm=(0.9, 0.55, 0.1, 6))
 glass_extra = 'renderFlags[]=\n{\n\t"noZwrite"\n};\n'
 for nm, co in [('forester_glass', None), ('forester_glass_damage', None), ('forester_glass_destruct', None)]:
     rvmat(nm, None, W + 'forester_glass_smdi.paa', amb=(0.75, 0.75, 0.75, 0.125),
