@@ -110,6 +110,7 @@ class SUGTestRunner
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.DamperProbe, 2000, false);
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SpeedProbeKick, 1000, false);
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SpeedProbeRead, 1700, false);
+		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.WheelProbeStep, 1100, false);	// wheel spin probe, ~0.6 s
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Finish, 5000, false);
 	}
 
@@ -117,7 +118,7 @@ class SUGTestRunner
 	void ReportChecks()
 	{
 		// 1. Forward direction: where does vanilla put its FRONT wheels (wheel_1_x) and engine? Compare the Z sign
-		//    with ours. Our front wheels are at z = -2.26. If the Niva's front axle has positive Z, DayZ forward is +Z.
+		//    with ours. Our front wheels are at z = -1.262 (real-size model; -2.26 before the scale step). If the Niva's front axle has positive Z, DayZ forward is +Z.
 		Print("SUGTEST: dir FOREST dirWS " + m_Car.GetDirection() + " enginePos " + m_Car.GetEnginePos() + " wheel_1_1_axis " + m_Car.GetMemoryPointPos("wheel_1_1_axis") + " wheel_1_2_axis " + m_Car.GetMemoryPointPos("wheel_1_2_axis"));
 		if (m_Niva)
 		{
@@ -227,7 +228,7 @@ class SUGTestRunner
 	}
 
 	// Clean suspension test on the bare car (no wheels, so no wheel simulation overwrites the phase):
-	// damper phase 0 -> wait -> 1; wheel_1_1 must move up by 0.223 m in model Y (see docs/reports/model.md).
+	// damper phase 0 -> wait -> 1; wheel_1_1 must move up by 0.1245 m in model Y (= travelMaxDown 0.0603 + travelMaxUp 0.0642; 0.223 before the scale step) (see docs/reports/model.md).
 	void DamperProbe()
 	{
 		if (!m_Bare)
@@ -245,7 +246,7 @@ class SUGTestRunner
 
 	void DamperProbe3()
 	{
-		Print("SUGTEST: damperprobe phase " + m_Bare.GetAnimationPhase("damper_1_1") + " wheel_1_1 " + m_Bare.GetSelectionPositionMS("wheel_1_1") + " (expect Y +0.223 vs previous line)");
+		Print("SUGTEST: damperprobe phase " + m_Bare.GetAnimationPhase("damper_1_1") + " wheel_1_1 " + m_Bare.GetSelectionPositionMS("wheel_1_1") + " (expect Y +0.1245 vs previous line)");
 	}
 
 	// ---- needle source normalisation probes (test run 1 left these open): start the engine, read rpm; give forward speed, read speed.
@@ -274,6 +275,64 @@ class SUGTestRunner
 		if (!m_Car)
 			return;
 		Print("SUGTEST: speedprobe speedometer " + m_Car.GetSpeedometer() + " km/h, phase speed " + m_Car.GetAnimationPhase("speed") + " | forward dot velocity " + vector.Dot(GetVelocity(m_Car), m_Car.GetDirection()) + " m/s");
+	}
+
+	// ---- wheel spin probe (scale workstream, step 2; docs/reports/model.md "Реальный размер, ступицы и колёса").
+	// Question: what does the model.cfg source "wheelFrontLeft" measure? model.cfg now assumes RADIANS of wheel turn
+	// (maxValue = 2*pi, like the Land Rover / TrailTester mods). Samples Entity.GetAnimationPhase("wheelFrontLeft")
+	// (entity.c:12) every ~50 ms for ~0.55 s while the car rolls after SpeedProbeKick (15 m/s), unwraps the steps by 2*pi
+	// and compares the rate with v/R (rad/s) and v/(2*pi*R) (rev/s) for the CONFIG radius, plus Car.WheelGetAngularVelocity(0)
+	// (car.c:279). Read the "wheelprobe RESULT" line:
+	//   rate ~ v/R          -> source = radians: maxValue=2*pi is right (wheel turns at ground speed)
+	//   rate ~ v/(2*pi*R)   -> source = revolutions: set maxValue=1 back in model.cfg (WHEEL_SPIN_PERIOD)
+	//   raw steps always within 0..1 or the phase never changes -> the getter does not see this engine source (look in game)
+	static const float WHEEL_R_CFG = 0.3537;	// = SUG_Forester_Wheel radius in config.cpp; keep in sync
+	static const int WHEEL_PROBE_N = 12;
+	int m_WpI;
+	int m_WpT0;
+	int m_WpTPrev;
+	float m_WpPrev;
+	float m_WpSum;
+	float m_WpSumV;
+
+	void WheelProbeStep()
+	{
+		if (!m_Car)
+			return;
+		float ph = m_Car.GetAnimationPhase("wheelFrontLeft");
+		int t = GetGame().GetTime();
+		float v = vector.Dot(GetVelocity(m_Car), m_Car.GetDirection());
+		if (m_WpI == 0)
+		{
+			m_WpT0 = t;
+			m_WpSum = 0;
+			m_WpSumV = 0;
+		}
+		else
+		{
+			float d = ph - m_WpPrev;
+			float du = d;
+			while (du < -Math.PI)
+				du += Math.PI2;
+			while (du > Math.PI)
+				du -= Math.PI2;
+			m_WpSum += du;
+			m_WpSumV += v * (t - m_WpTPrev);
+			Print("SUGTEST: wheelprobe " + m_WpI + " t " + (t - m_WpT0) + " ms phase " + ph + " raw step " + d + " unwrapped " + du + " v " + v + " m/s angVel(0) " + m_Car.WheelGetAngularVelocity(0));
+		}
+		m_WpPrev = ph;
+		m_WpTPrev = t;
+		m_WpI++;
+		if (m_WpI <= WHEEL_PROBE_N)
+		{
+			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.WheelProbeStep, 50, false);
+			return;
+		}
+		float dt = (t - m_WpT0) / 1000.0;
+		if (dt <= 0)
+			return;
+		float vAvg = m_WpSumV / (t - m_WpT0);
+		Print("SUGTEST: wheelprobe RESULT dphase/dt " + (m_WpSum / dt) + " per s over " + dt + " s; mean v " + vAvg + " m/s -> expected rad/s v/R " + (vAvg / WHEEL_R_CFG) + ", rev/s v/(2piR) " + (vAvg / (Math.PI2 * WHEEL_R_CFG)) + " (R " + WHEEL_R_CFG + ")");
 	}
 
 	void Finish()

@@ -193,7 +193,7 @@ sim = '''class SimulationModule: SimulationModule
 				frontalArea=2.4;
 				dragCoefficient=0.52;
 				downforceCoefficient=0.3;
-				downforceOffset[]={0,0.4,0};
+				downforceOffset[]={0,0.223,0};
 			};
 			drive="DRIVE_AWD";
 			class Engine
@@ -234,11 +234,11 @@ sim = '''class SimulationModule: SimulationModule
 					maxBrakeTorque=2600;
 					maxHandbrakeTorque=2500;
 					wheelHubMass=12;
-					wheelHubRadius=0.25;
+					wheelHubRadius=0.14;
 					class Differential
 					{
-						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
-						ratio=7.88;
+						// real final drive 4.444 x wheel radius 0.3537/0.3322 (real SF5 speeds per gear, 215/60R16) = 4.732; was 8.471 (r 0.6332), 7.88 (r 0.589), 3.9
+						ratio=4.732;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
@@ -246,8 +246,8 @@ sim = '''class SimulationModule: SimulationModule
 						stiffness=52000;
 						compression=2400;
 						damping=8200;
-						travelMaxUp=0.115;
-						travelMaxDown=0.108;
+						travelMaxUp=0.0642;
+						travelMaxDown=0.0603;
 					};
 					class Wheels: Wheels
 					{
@@ -268,11 +268,11 @@ sim = '''class SimulationModule: SimulationModule
 					maxBrakeTorque=1700;
 					maxHandbrakeTorque=3500;
 					wheelHubMass=12;
-					wheelHubRadius=0.25;
+					wheelHubRadius=0.14;
 					class Differential
 					{
-						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
-						ratio=7.88;
+						// real final drive 4.444 x wheel radius 0.3537/0.3322 (real SF5 speeds per gear, 215/60R16) = 4.732; was 8.471 (r 0.6332), 7.88 (r 0.589), 3.9
+						ratio=4.732;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
@@ -280,8 +280,8 @@ sim = '''class SimulationModule: SimulationModule
 						stiffness=52000;
 						compression=2500;
 						damping=8400;
-						travelMaxUp=0.206;
-						travelMaxDown=0.138;
+						travelMaxUp=0.1151;
+						travelMaxDown=0.0771;
 					};
 					class Wheels: Wheels
 					{
@@ -336,10 +336,10 @@ for cname in list(final):
     final[cname] = strmap(final[cname], cname)
 
 final['SUG_Forester_Wheel'] = (final['SUG_Forester_Wheel']
-    .replace('radiusByDamage[]={0,0.34,0.30000001,0.30000001,0.99980003,0.25,0.99989998,0.2};', 'radiusByDamage[]={0,0.589,0.3,0.52,0.9998,0.43,0.9999,0.35};')
-    .replace('radius=0.34;', 'radius=0.589;').replace('width=0.14;', 'width=0.404;').replace('tyreRollResistance=0.0080000004;', 'tyreRollResistance=0.012;'))
+    .replace('radiusByDamage[]={0,0.34,0.30000001,0.30000001,0.99980003,0.25,0.99989998,0.2};', 'radiusByDamage[]={0,0.3537,0.3,0.3123,0.9998,0.2582,0.9999,0.2102};')
+    .replace('radius=0.34;', 'radius=0.3537;').replace('width=0.14;', 'width=0.2257;').replace('tyreRollResistance=0.0080000004;', 'tyreRollResistance=0.012;'))
 final['SUG_Forester_Wheel_Ruined'] = (final['SUG_Forester_Wheel_Ruined']
-    .replace('radius=0.23800001;', 'radius=0.41;').replace('width=0.18000001;', 'width=0.404;'))
+    .replace('radius=0.23800001;', 'radius=0.2462;').replace('width=0.18000001;', 'width=0.2257;'))
 # the vanilla ruined wheel has no descriptionShort (it would inherit the intact wheel's text): wire our own key
 if 'descriptionShort=' not in final['SUG_Forester_Wheel_Ruined']:
     final['SUG_Forester_Wheel_Ruined'] = re.sub(r'(\n(\t+)displayName="\$STR_SUG_Forester_Wheel_Ruined0";)',
@@ -710,8 +710,8 @@ class CfgModels
 				memory=1;
 				minValue=0;
 				maxValue=1;
-				offset0=-0.108;
-				offset1=0.115;
+				offset0=-0.0603;
+				offset1=0.0642;
 			};
 			class damper_2_1: damper_1_1
 			{
@@ -728,8 +728,8 @@ class CfgModels
 				memory=1;
 				minValue=0;
 				maxValue=1;
-				offset0=-0.138;
-				offset1=0.206;
+				offset0=-0.0771;
+				offset1=0.1151;
 			};
 			class damper_2_2: damper_1_2
 			{
@@ -763,8 +763,11 @@ class CfgModels
 				axis="wheel_1_1_axis";
 				memory=1;
 				sourceAddress="loop";
+				// WHEEL_SPIN_PERIOD = maxValue: the source wheelFrontLeft etc. is the wheel angle in RADIANS (both reference mods,
+				// Land Rover and TrailTester: maxValue=2*pi, angle1=-2*pi). With maxValue=1 every radian drew a full turn: 6.28x
+				// too fast (test run 1). Spins backwards in game -> negate angle1 here only (RHD model.cfg comes from this template).
 				minValue=0;
-				maxValue=1;
+				maxValue=6.2831855;
 				angle0=0;
 				angle1=6.2831855;
 			};

@@ -18,7 +18,31 @@ os.makedirs(OUT, exist_ok=True)
 log = []
 
 # -------------------------------------------------------------------- constants
-WHEEL_R = 0.589            # radius of the supplied wheel FBX (1.178 m dia)
+WHEEL_R_FBX = 0.589        # radius of the supplied wheel FBX (1.178 m dia)
+# Wheel radius (scale workstream, step 2): the body's wheel arches were measured around the axles (docs/reports/model.md,
+# "Реальный размер, ступицы и колёса"): lip top 0.756 m (front) / 0.710 m (rear) above the axle, i.e. 28 % / 21 % of the
+# 0.589 tyre: the arches were made for a bigger wheel and the car looked jacked up. New radius 0.6332 = 215/70R16
+# (0.3537 m) at the body scale 2.525/4.52 = 0.5586: rear gap 0.077 (12 %), front 0.123. The FBX mesh is scaled RADIALLY
+# (y, z) by WHEEL_MESH_K, the width stays 0.404. The wheel centre stays where the source put it (WHEEL_CY), so the body
+# rises by 0.6332 - 0.589 = 0.0442 (DY). Rollback: SUG_OLD_WHEEL=1 (0.589, byte-identical to step 1).
+OLD_WHEEL = os.environ.get('SUG_OLD_WHEEL') == '1'
+WHEEL_R = WHEEL_R_FBX if OLD_WHEEL else 0.6332
+WHEEL_MESH_K = WHEEL_R / WHEEL_R_FBX
+# REAL SIZE (scale workstream, step 3): everything below is built in the source's units (car ~1.79x real), then ONE uniform
+# scale SCALE is applied to every written p3d at the very end (block 12). SCALE = real tyre radius / model tyre radius:
+# 215/70R16 = 0.2032 + 0.70 * 0.215 = 0.3537 m -> 0.3537 / 0.6332 = 0.55859 (wheelbase 4.52 -> 2.525 = real SF5).
+# Rollback: SUG_NO_SCALE=1 reproduces the pre-scale build byte-for-byte.
+NO_SCALE = os.environ.get('SUG_NO_SCALE') == '1'
+TYRE_R_REAL = 0.3537
+SCALE = 1.0 if NO_SCALE else TYRE_R_REAL / WHEEL_R
+# Get-in points are about the PLAYER, not the car: after scaling they keep absolute offsets from the door skin (pre-scale
+# value = absolute / SCALE). pos_* (where the player stands / is put on exit) 0.50 m outside the door (vanilla-like: the
+# real-size reference cars have their pos_driver 0.5-0.65 m outside the body; it was 0.35 m on the 1.8x model), _dir
+# 0.30 m toward the car, 0.05 m above ground; seat_con_* (CanReachSeatFromDoors, 1.0 m radius) stays 0.50 m outside.
+DOOR_POS_OUT = 0.35 if NO_SCALE else 0.50 / SCALE
+DOOR_POS_DIR = 0.30 / SCALE
+DOOR_POS_DY = 0.05 / SCALE
+DOOR_CON_OUT = 0.50 / SCALE
 WHEEL_W = 0.404
 WHEEL_MASS = 20.0          # kg in the wheel item's Geometry LOD (both reference mods use 20)
 WHEEL_CY = -1.103          # wheel centre height in model space (before lift)
@@ -397,9 +421,9 @@ _SEAT_CON = ((('seat_con_1_1', 'door_2_1', drv), ('seat_con_2_1', 'door_1_1', co
 for _name, _key, _seat in _SEAT_CON:
     lo, hi = bb_of(_key)
     assert (_seat[0] > 0) == (lo[0] + hi[0] > 0) and lo[2] < _seat[2] < hi[2], (_name, _key, lo, hi, _seat)
-    mp(_name, (hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, WHEEL_CY - WHEEL_R, _seat[2]))
+    mp(_name, (hi[0] + DOOR_CON_OUT if _seat[0] > 0 else lo[0] - DOOR_CON_OUT, WHEEL_CY - WHEEL_R, _seat[2]))
     log.append('%s: %s outside %s at x=%.3f z=%.3f (door z %.3f..%.3f)'
-               % ('RHD' if RHD else 'LHD', _name, _key, hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, _seat[2], lo[2], hi[2]))
+               % ('RHD' if RHD else 'LHD', _name, _key, hi[0] + DOOR_CON_OUT if _seat[0] > 0 else lo[0] - DOOR_CON_OUT, _seat[2], lo[2], hi[2]))
 
 # -------------------------------------------------------------------- R1c. get-in points pos_* OUTSIDE the doors (both variants)
 # Vanilla/working mods (Land Rover pos_driver x=+1.54, TrailTester x=+1.50) put pos_X outside the door with pos_X_dir pointing
@@ -412,10 +436,10 @@ for _name, _key, _seat in _SEAT_CON:
     _pn = {'seat_con_1_1': 'pos_driver', 'seat_con_2_1': 'pos_codriver', 'seat_con_1_2': 'pos_cargo1', 'seat_con_2_2': 'pos_cargo2'}[_name]
     lo, hi = bb_of(_key)
     _sg = 1 if _seat[0] > 0 else -1
-    _x = hi[0] + 0.35 if _sg > 0 else lo[0] - 0.35
-    _p = (_x, WHEEL_CY - WHEEL_R + 0.05, _seat[2])
-    mp(_pn, _p); mp(_pn + '_dir', (_x - _sg * 0.3, _p[1], _p[2]))
-    log.append('%s: %s outside %s at %s, dir x=%.3f' % ('RHD' if RHD else 'LHD', _pn, _key, [round(v, 3) for v in _p], _x - _sg * 0.3))
+    _x = hi[0] + DOOR_POS_OUT if _sg > 0 else lo[0] - DOOR_POS_OUT   # step 3: absolute after SCALE
+    _p = (_x, WHEEL_CY - WHEEL_R + DOOR_POS_DY, _seat[2])
+    mp(_pn, _p); mp(_pn + '_dir', (_x - _sg * DOOR_POS_DIR, _p[1], _p[2]))
+    log.append('%s: %s outside %s at %s, dir x=%.3f' % ('RHD' if RHD else 'LHD', _pn, _key, [round(v, 3) for v in _p], _x - _sg * DOOR_POS_DIR))
 
 # -------------------------------------------------------------------- 8. proxies in the resolution LODs
 Y = (0.0, 1.0, 0.0)
@@ -454,6 +478,352 @@ def add_all_proxies(L):
 
 for L in (R0, R1):
     add_all_proxies(L)
+
+# ==================================================================== 8a/8b. STATIC HUB / BRAKE / STRUT ASSEMBLY  (scale workstream, step 1)
+# Owner's decision after test run 1: like vanilla cars (VAZ-2170 with a wheel removed: hub flange with studs, brake disc,
+# caliper and strut stay on the car) the wheel item is only tyre + rim + lug nuts. The brake disc, the calipers and the
+# central hub ring of the FBX wheel move into the BODY visual LODs (res 1 and 2), one copy per wheel, plus new procedural
+# parts (hub flange + 5 studs, knuckle, strut tube, rod, coil spring, spring seats, top mount, lower A-arm).
+# Bones (model.cfg skeleton: damper_X_Y -> steering_hub_X_1 (front) -> wheel_X_Y): every face goes into ONE selection:
+#   'steer'  = steering_hub_X_1 (front) / damper_X_2 (rear): knuckle, hub ring, flange, studs, disc, caliper
+#              (follows the suspension, front also steers; NOT the wheel spin: the disc is rotationally symmetric, studs end
+#              inside the rim plate (x > rim outer face) so the turning rim hides them)
+#   'damper' = damper_X_Y: strut tube + its bracket to the knuckle, lower A-arm (follow the suspension, never steer)
+#   'static' = no selection (body): top mount, upper/lower spring seats, piston rod, coil spring. The moving tube slides on
+#              the static rod and through the lower seat ring (hole radius > tube radius), so nothing static ever intersects
+#              anything moving within travelMaxUp/Down (STRUT_TRAVEL below = config.cpp Suspension values).
+# Placement = exactly the wheel proxy's frame (local: axle = X, outer face -X): wheels at x < 0 use the identity (proxy dir
+# +Z); wheels at x > 0 use the MIRROR image across the wheel's own plane (x -> -x) instead of the proxy's 180 deg turn, so
+# the caliper sits at the same place (front-top of the disc) on both sides. Mirrored faces: vertex order reversed, normal x
+# negated. Normals follow the body's Object Builder convention (cross(p1-p0, p2-p0) and the stored normal both point INTO
+# the solid; checked by rhd_check.py "winding"); the FBX wheel carries the opposite stored normal, so it is negated here.
+# Points are never shared between the three groups (a shared point would be dragged by two bones).
+# Rollback: SUG_OLD_HUBS=1 builds the pre-step-1 wheel (disc/caliper/hub in the wheel) and adds nothing to the body.
+OLD_HUBS = os.environ.get('SUG_OLD_HUBS') == '1'
+WHEEL_SRC_C = (WHEEL_X, WHEEL_CY, 4.6125)     # where the FBX wheel sits in the source scene (was cx, cy, cz of section 11)
+WHEEL_PART_FACES = {'tyre': 1856, 'rim': 2222, 'nuts': 300, 'disc': 508, 'caliper': 1530, 'hub': 64}   # measured, asserted
+STRUT_TRAVEL = {'1': (0.115, 0.108), '2': (0.206, 0.138)}   # (travelMaxUp, travelMaxDown) of config.cpp / SCALE (pre-scale units)
+STRUT_TOP_GAP = 0.06        # top mount centre this far below the wheel-arch lip top (measured from the body per axle)
+
+
+def wheel_mesh(squash=1.0, k=None):
+    """Visual LOD of the FBX wheel in the wheel's local frame (code of the old section 11), radially scaled by k
+    (default WHEEL_MESH_K, step 2; normals transformed by the inverse-transpose)."""
+    k = WHEEL_MESH_K if k is None else k
+    cx, cy, cz = WHEEL_SRC_C
+    L = mlod.new_lod(1.0)
+    idx = {}
+    for tri in fbx['__wheel__']:
+        pidx = []
+        for (x, y, z, nx, ny, nz, u, v) in tri:
+            lx, ly, lz = x - cx, y - cy, z - cz
+            lx, lz, nx, nz = -lx, -lz, -nx, -nz          # outer face towards -X (vanilla convention)
+            if k != 1.0:
+                ly, lz = ly * k, lz * k
+                nx, ny, nz = _v_norm((nx, ny / k, nz / k))
+            if squash != 1.0 and ly < 0:
+                ly *= squash
+            key = (round(lx, 4), round(ly, 4), round(lz, 4))
+            if key not in idx:
+                idx[key] = mlod.add_point(L, lx, ly, lz)
+            pidx.append((idx[key], (nx, ny, nz), u, 1.0 - v))
+        r = sum(math.hypot(L.pts[p[0]][1], L.pts[p[0]][2]) for p in pidx) / 3.0
+        tex, mat = (P + 'forester_rim_co.paa', P + 'forester_rim.rvmat') if r < WHEEL_R_FBX * k * 0.70 else (P + 'forester_tyre_co.paa', P + 'forester_tyre.rvmat')
+        fi = mlod.add_face(L, [p[0] for p in pidx], 0, tex, mat, pidx[0][1])
+        for q, p in enumerate(pidx):
+            L.faces[fi]['verts'][q][2] = p[2]; L.faces[fi]['verts'][q][3] = p[3]
+    return L
+
+
+def wheel_parts(L):
+    """Connected components of the wheel mesh (points are welded at 0.1 mm by wheel_mesh) -> {part: [face, ...]}.
+    tyre = tyre material; rim = the largest rim-material component; nuts = components entirely outside x -0.10 (outer
+    face); disc = full ring r > 0.09; hub = small ring r < 0.08; caliper = the 4 components in the upper-front quadrant."""
+    par_ = list(range(len(L.pts)))
+
+    def fnd(a):
+        while par_[a] != a:
+            par_[a] = par_[par_[a]]; a = par_[a]
+        return a
+    for f in L.faces:
+        vs = [v[0] for v in f['verts'][:f['nv']]]
+        for v in vs[1:]:
+            par_[fnd(v)] = fnd(vs[0])
+    comps_ = {}
+    for fi, f in enumerate(L.faces):
+        comps_.setdefault(fnd(f['verts'][0][0]), []).append(fi)
+    rim_main = max((c for c in comps_.values() if 'rim' in L.faces[c[0]]['tex']), key=len)
+    out = {k: [] for k in WHEEL_PART_FACES}
+    for fl in comps_.values():
+        ps = [L.pts[v[0]] for fi in fl for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+        xs = [p[0] for p in ps]; ys = [p[1] for p in ps]; zs = [p[2] for p in ps]
+        rs = [math.hypot(p[1], p[2]) for p in ps]
+        if 'tyre' in L.faces[fl[0]]['tex']:
+            part = 'tyre'
+        elif fl is rim_main:
+            part = 'rim'
+        elif max(xs) < -0.10:
+            part = 'nuts'
+        elif min(rs) > 0.09 and min(ys) < -0.2 < 0.2 < max(ys):
+            part = 'disc'
+        elif max(rs) < 0.08:
+            part = 'hub'
+        elif min(ys) > 0.0 and max(zs) < 0.0:
+            part = 'caliper'
+        else:
+            raise AssertionError('unclassified wheel component: %d faces, x %.3f..%.3f' % (len(fl), min(xs), max(xs)))
+        out[part] += fl
+    got = {k: len(v) for k, v in out.items()}
+    assert got == WHEEL_PART_FACES, got
+    return {k: sorted(v) for k, v in out.items()}
+
+
+WHEEL_PARTS = wheel_parts(wheel_mesh(k=1.0))     # classified on the unscaled mesh; face order is the same for any k
+WHEEL_KEEP = sorted(WHEEL_PARTS['tyre'] + WHEEL_PARTS['rim'] + WHEEL_PARTS['nuts'])
+WHEEL_MOVE = sorted(WHEEL_PARTS['disc'] + WHEEL_PARTS['caliper'] + WHEEL_PARTS['hub'])
+
+
+# ---- small vector helpers (tuples)
+def _v_add(a, b): return (a[0] + b[0], a[1] + b[1], a[2] + b[2])          # noqa: E704
+def _v_sub(a, b): return (a[0] - b[0], a[1] - b[1], a[2] - b[2])          # noqa: E704
+def _v_mul(a, s): return (a[0] * s, a[1] * s, a[2] * s)                   # noqa: E704
+def _v_dot(a, b): return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]          # noqa: E704
+def _v_cross(a, b): return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])  # noqa: E704
+
+
+def _v_norm(a):
+    ln = math.sqrt(_v_dot(a, a))
+    return (a[0] / ln, a[1] / ln, a[2] / ln)
+
+
+class HubKit:
+    """Collects faces in the wheel-local frame: dict(pts, uv, n, group). Procedural faces are ordered so that the
+    geometric normal cross(p1-p0, p2-p0) points INTO the solid (body convention), n = that unit vector."""
+
+    def __init__(self, swatches):
+        self.faces = []
+        self.sw = swatches
+
+    def face(self, pts, outward, swatch, group):
+        pts = list(pts)
+        c = _v_cross(_v_sub(pts[1], pts[0]), _v_sub(pts[2], pts[0]))
+        if _v_dot(c, outward) > 0:
+            pts.reverse()
+            c = _v_cross(_v_sub(pts[1], pts[0]), _v_sub(pts[2], pts[0]))
+        tri = self.sw[swatch]
+        uv = [tri[k] for k in range(3)] + ([((tri[0][0] + tri[1][0] + tri[2][0]) / 3.0, (tri[0][1] + tri[1][1] + tri[2][1]) / 3.0)] if len(pts) == 4 else [])
+        self.faces.append(dict(pts=pts, uv=uv, n=_v_norm(c), group=group))
+
+    def tube(self, path, radius, sides, swatch, group, caps=(True, True), ref=None, phase=0.0):
+        """n-gon tube along a polyline; radius scalar or per-point list."""
+        rad = radius if isinstance(radius, (list, tuple)) else [radius] * len(path)
+        t0 = _v_norm(_v_sub(path[1], path[0]))
+        if ref is None:
+            ref = min(((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), key=lambda a: abs(_v_dot(a, t0)))
+        rings = []
+        for i, p in enumerate(path):
+            t = _v_norm(_v_sub(path[min(i + 1, len(path) - 1)], path[max(i - 1, 0)]))
+            u = _v_norm(_v_cross(t, ref)); w = _v_cross(t, u)
+            ring = []
+            for k in range(sides):
+                a = phase + 2.0 * math.pi * k / sides
+                ring.append(_v_add(p, _v_add(_v_mul(u, rad[i] * math.cos(a)), _v_mul(w, rad[i] * math.sin(a)))))
+            rings.append((p, ring))
+        for i in range(len(rings) - 1):
+            (pa, ra), (pb, rb) = rings[i], rings[i + 1]
+            mid = _v_mul(_v_add(pa, pb), 0.5)
+            for k in range(sides):
+                k2 = (k + 1) % sides
+                q = [ra[k], ra[k2], rb[k2], rb[k]]
+                qc = _v_mul(_v_add(_v_add(q[0], q[1]), _v_add(q[2], q[3])), 0.25)
+                self.face(q, _v_sub(qc, mid), swatch, group)
+        for end, (p, ring), d in ((0, rings[0], _v_sub(path[0], path[1])), (1, rings[-1], _v_sub(path[-1], path[-2]))):
+            if caps[end]:
+                for k in range(1, sides - 1):
+                    self.face([ring[0], ring[k], ring[k + 1]], d, swatch, group)
+
+    def ring(self, centre, axis, r_in, r_out, h, sides, swatch, group):
+        """Annulus (washer) of thickness h around 'axis' (unit), centred at 'centre'."""
+        ref = min(((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), key=lambda a: abs(_v_dot(a, axis)))
+        u = _v_norm(_v_cross(axis, ref)); w = _v_cross(axis, u)
+        lo, hi = _v_add(centre, _v_mul(axis, -h / 2.0)), _v_add(centre, _v_mul(axis, h / 2.0))
+
+        def pt(base, r, k):
+            a = 2.0 * math.pi * k / sides
+            return _v_add(base, _v_add(_v_mul(u, r * math.cos(a)), _v_mul(w, r * math.sin(a))))
+        for k in range(sides):
+            k2 = (k + 1) % sides
+            am = 2.0 * math.pi * (k + 0.5) / sides
+            radial = _v_add(_v_mul(u, math.cos(am)), _v_mul(w, math.sin(am)))
+            self.face([pt(lo, r_out, k), pt(lo, r_out, k2), pt(hi, r_out, k2), pt(hi, r_out, k)], radial, swatch, group)
+            self.face([pt(lo, r_in, k), pt(lo, r_in, k2), pt(hi, r_in, k2), pt(hi, r_in, k)], _v_mul(radial, -1.0), swatch, group)
+            self.face([pt(lo, r_in, k), pt(lo, r_in, k2), pt(lo, r_out, k2), pt(lo, r_out, k)], _v_mul(axis, -1.0), swatch, group)
+            self.face([pt(hi, r_in, k), pt(hi, r_in, k2), pt(hi, r_out, k2), pt(hi, r_out, k)], axis, swatch, group)
+
+
+def hub_swatches(L):
+    """UV triangles (shrunk to 30 % around their centroid) of existing rim-texture faces, picked by position, so the
+    procedural parts show a uniform patch of forester_rim_co.paa (texture and rvmat untouched):
+    dark = deep inside the rim barrel (baked dark steel), light = rim outer face (bright metal), disc = brake disc face."""
+    def pick(pred):
+        best = None
+        for fi in WHEEL_PARTS['rim'] + WHEEL_PARTS['disc']:
+            f = L.faces[fi]
+            c = [sum(L.pts[v[0]][k] for v in f['verts'][:3]) / 3.0 for k in range(3)]
+            if pred(fi, c[0], math.hypot(c[1], c[2])):
+                best = fi
+                break
+        assert best is not None
+        uv = [(v[2], v[3]) for v in L.faces[best]['verts'][:3]]
+        cu, cv = sum(u for u, v in uv) / 3.0, sum(v for u, v in uv) / 3.0
+        return [(cu + 0.3 * (u - cu), cv + 0.3 * (v - cv)) for u, v in uv]
+    disc = set(WHEEL_PARTS['disc'])
+    return {'dark': pick(lambda fi, x, r: fi not in disc and x > 0.15 and r > 0.38),
+            'light': pick(lambda fi, x, r: fi not in disc and x < -0.13 and 0.15 < r < 0.33),
+            'disc': pick(lambda fi, x, r: fi in disc and x < -0.08 and 0.15 < r < 0.22)}
+
+
+def arch_top(L, centre):
+    """Wheel-arch lip top above a wheel: min distance from the axle of paint points 0.20..0.50 m outboard of the wheel
+    centre plane within +-15 deg of vertical (pre-translation frame)."""
+    sg = 1 if centre[0] > 0 else -1
+    best = 9.0
+    for f in L.faces:
+        if f['tex'] != MATS['Paint'][0]:
+            continue
+        for v in f['verts'][:f['nv']]:
+            p = L.pts[v[0]]
+            if not 0.20 < (p[0] - centre[0]) * sg < 0.50:
+                continue
+            dy, dz = p[1] - centre[1], p[2] - centre[2]
+            if dy > 0 and abs(math.atan2(dz, dy)) < math.radians(15) and WHEEL_R * 1.02 < math.hypot(dy, dz) < best:
+                best = math.hypot(dy, dz)
+    assert best < 2.0 * WHEEL_R, best
+    return best
+
+
+def hub_kit(Lw, sw, top_y, travel):
+    """All hub/brake/strut faces of one wheel in the local frame (left-wheel orientation, outer face -X)."""
+    kit = HubKit(sw)
+    # 1. FBX parts (disc, calipers, hub ring) as they are in the wheel; normals negated to the body convention
+    for fi in WHEEL_MOVE:
+        f = Lw.faces[fi]
+        n = Lw.normals[f['verts'][0][1]]
+        kit.faces.append(dict(pts=[tuple(Lw.pts[v[0]][:3]) for v in f['verts'][:f['nv']]],
+                              uv=[(v[2], v[3]) for v in f['verts'][:f['nv']]], n=(-n[0], -n[1], -n[2]), group='steer'))
+    # 2. hub flange (closes the disc's centre hole, r 0.102) + bearing housing + 5 studs on the lug-nut circle
+    K = WHEEL_MESH_K                  # step 2: radial (y, z) dimensions follow the radially scaled wheel mesh
+    kit.tube([(-0.106, 0.0, 0.0), (-0.094, 0.0, 0.0)], 0.098 * K, 20, 'disc', 'steer')
+    kit.tube([(-0.094, 0.0, 0.0), (-0.020, 0.0, 0.0)], 0.058 * K, 16, 'dark', 'steer')
+    for fl in _components(Lw, WHEEL_PARTS['nuts']):
+        ps = [Lw.pts[v[0]] for fi in fl for v in Lw.faces[fi]['verts'][:3]]
+        cy_, cz_ = sum(p[1] for p in ps) / len(ps), sum(p[2] for p in ps) / len(ps)
+        kit.tube([(-0.106, cy_, cz_), (-0.142, cy_, cz_)], 0.0075, 6, 'light', 'steer')
+    # 3. knuckle (upright) behind the disc, on the steering axis (local x 0.017..0.086)
+    kit.tube([(0.051, -0.19 * K, 0.0), (0.051, 0.27 * K, 0.0)], 0.05, 4, 'dark', 'steer', phase=math.pi / 4)
+    # 4. strut: bottom S0 just inboard of the tyre (inner face x = +WHEEL_W/2), top T under the arch lip, tilted inboard
+    up, down = travel
+    hw = WHEEL_W / 2.0
+    S0 = (hw + 0.090, 0.10 * K, 0.0)     # tube surface 4.8 cm inboard of the tyre; a tyre steered 30 deg reaches hw/cos30 at z=0
+    T = (hw + 0.190, top_y, 0.0)
+    ax = _v_norm(_v_sub(T, S0))
+
+    def on_axis(y):                                   # point of the strut axis at height y
+        return _v_add(S0, _v_mul(_v_sub(T, S0), (y - S0[1]) / (T[1] - S0[1])))
+    tube_top = top_y - up - 0.04                      # tube top at full bump stays 4 cm under the top mount
+    seat_lo = 0.15 * K + up + 0.02                        # static lower seat: above the bracket top (0.15) at full bump
+    assert seat_lo < tube_top and S0[1] + 0.05 < tube_top, (seat_lo, tube_top)
+    kit.tube([S0, on_axis(tube_top)], 0.042, 10, 'dark', 'damper')                              # moving tube
+    kit.tube([(0.051, 0.12 * K, 0.0), _v_add(S0, (0.0, 0.02, 0.0))], 0.03, 4, 'dark', 'damper', phase=math.pi / 4)  # bracket
+    kit.tube([on_axis(max(S0[1] + 0.02, tube_top - down - 0.04)), T], 0.016, 8, 'light', 'static')  # rod (static)
+    kit.ring(on_axis(seat_lo), ax, 0.050, 0.100, 0.014, 16, 'dark', 'static')                   # lower spring seat
+    kit.ring(on_axis(top_y - 0.035), ax, 0.017, 0.105, 0.014, 16, 'dark', 'static')              # upper spring seat
+    kit.tube([on_axis(top_y - 0.028), T], 0.075, 12, 'dark', 'static')                            # top mount
+    # coil spring: helix (radius 0.078, wire 0.011) between the seats; frame from the strut axis
+    u = _v_norm(_v_cross(ax, (0.0, 0.0, 1.0))); w = _v_cross(ax, u)
+    a0, a1 = on_axis(seat_lo + 0.018), on_axis(top_y - 0.050)
+    turns, seg = 4.5, 18
+    helix = []
+    for i in range(int(turns * seg) + 1):
+        a = 2.0 * math.pi * i / seg
+        c = _v_add(a0, _v_mul(_v_sub(a1, a0), i / (turns * seg)))
+        helix.append(_v_add(c, _v_add(_v_mul(u, 0.078 * math.cos(a)), _v_mul(w, 0.078 * math.sin(a)))))
+    kit.tube(helix, 0.011, 6, 'dark', 'static', ref=ax)
+    # 5. lower A-arm: knuckle bottom -> two inner pivots under the body (moves with the damper, no steering)
+    for zz in (-0.24 * K, 0.24 * K):
+        kit.tube([(0.051, -0.17 * K, 0.0), (hw + 0.42, -0.12 * K, zz)], 0.022, 6, 'dark', 'damper')
+    # static parts must clear the tyre (x > inner face + 1 cm) wherever the tyre can reach them (y < R + travelMaxUp)
+    for f in kit.faces:
+        if f['group'] == 'static':
+            for p in f['pts']:
+                assert p[0] > hw + 0.01 or p[1] > WHEEL_R + up, ('static strut part hits the tyre', p)
+    return kit
+
+
+def _components(L, faces):
+    par_ = {}
+
+    def fnd(a):
+        while par_.setdefault(a, a) != a:
+            par_[a] = par_[par_[a]]; a = par_[a]
+        return a
+    for fi in faces:
+        vs = [v[0] for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+        for v in vs[1:]:
+            par_[fnd(v)] = fnd(vs[0])
+    out = {}
+    for fi in faces:
+        out.setdefault(fnd(L.faces[fi]['verts'][0][0]), []).append(fi)
+    return sorted(out.values(), key=min)
+
+
+def add_hub_faces(L, kit, centre, side, axle):
+    """Place one wheel's kit into a body visual LOD (see the block comment for frame / mirror / selections)."""
+    mirror = centre[0] > 0
+    sel = {'steer': ('steering_hub_%s_1' % side) if axle == '1' else ('damper_%s_2' % side),
+           'damper': 'damper_%s_%s' % (side, axle), 'static': None}
+    uvtags = [t for t in L.tags if t[1] == '#UVSet#']
+    pidx = {}
+    by_sel = {}
+    for f in kit.faces:
+        pts = [(centre[0] + (-p[0] if mirror else p[0]), centre[1] + p[1], centre[2] + p[2]) for p in f['pts']]
+        uv = list(f['uv']); n = f['n']
+        if mirror:
+            pts.reverse(); uv.reverse(); n = (-n[0], n[1], n[2])
+        ids = []
+        for p in pts:
+            key = (f['group'], round(p[0], 5), round(p[1], 5), round(p[2], 5))
+            if key not in pidx:
+                pidx[key] = mlod.add_point(L, *p)
+            ids.append(pidx[key])
+        fi = mlod.add_face(L, ids, 0, P + 'forester_rim_co.paa', P + 'forester_rim.rvmat', n)
+        for k, (u_, v_) in enumerate(uv):
+            L.faces[fi]['verts'][k][2] = u_; L.faces[fi]['verts'][k][3] = v_
+        for t in uvtags:                               # add_face appended zeros for this face: write its UVs (all sets)
+            o = len(t[2]) - 8 * len(uv)
+            for k, (u_, v_) in enumerate(uv):
+                struct.pack_into('<ff', t[2], o + 8 * k, u_, v_)
+        if sel[f['group']]:
+            by_sel.setdefault(sel[f['group']], []).append(fi)
+    for s, fl in by_sel.items():
+        mlod.new_selection(L, s, faces=fl)
+    return {s: len(fl) for s, fl in by_sel.items()}, len(kit.faces) - sum(len(fl) for fl in by_sel.values())
+
+
+if not OLD_HUBS:
+    _Lw = wheel_mesh()
+    _sw = hub_swatches(wheel_mesh(k=1.0))
+    _tops = {}
+    for _k, _c in WHEELS.items():
+        _tops.setdefault(_k[-1], []).append(arch_top(R1, _c))
+    for _ax, _v in sorted(_tops.items()):
+        log.append('hub kit axle %s: arch lip top %.3f / %.3f above the axle -> strut top mount at %.3f'
+                   % (_ax, _v[0], _v[1], min(_v) - STRUT_TOP_GAP))
+    for _k, _c in WHEELS.items():
+        _kit = hub_kit(_Lw, _sw, min(_tops[_k[-1]]) - STRUT_TOP_GAP, STRUT_TRAVEL[_k[-1]])
+        for _L in (R0, R1):
+            _st = add_hub_faces(_L, _kit, _c, _k[-3], _k[-1])
+        log.append('hub kit %s: %d faces (%d from the FBX wheel), selections %s, static %d' % (_k, len(_kit.faces), len(WHEEL_MOVE), _st[0], _st[1]))
 
 # -------------------------------------------------------------------- 9. geometry LODs
 # drop the door/hood/trunk/wheel components: they live in the item models now
@@ -693,6 +1063,9 @@ def v_components(L):
 # faces go (no chassis-material face kept). Geometry / View / Fire / Memory LODs are not touched. The cabin-mirroring
 # step R2 reported "1 interior face kept" for exactly this box (its rear face); it now finds none.
 V1_BOX = ((-0.706, 0.617), (0.612, 1.422), (-3.152, -1.345))
+# scale workstream (merge): the box was measured with the 0.589 wheel; the bigger wheel (step 2) lifts the body by
+# WHEEL_R - WHEEL_R_FBX (0.0442) before this block runs, so the measured y range follows the lift (0 with SUG_OLD_WHEEL=1)
+V1_BOX = (V1_BOX[0], (V1_BOX[1][0] + WHEEL_R - WHEEL_R_FBX, V1_BOX[1][1] + WHEEL_R - WHEEL_R_FBX), V1_BOX[2])
 V1_TOL = 0.02
 
 
@@ -1270,31 +1643,12 @@ mlod.write(lods, os.path.join(OUT, 'forester_rhd.p3d' if RHD else 'forester.p3d'
 # but the proxy positions inside forester.p3d were translated together with everything else. Good.
 
 # -------------------------------------------------------------------- 11. wheel items
-tris = fbx['__wheel__']
-cx, cy, cz = WHEEL_X, WHEEL_CY, 4.6125
-
-
+# (the visual mesh comes from wheel_mesh() in block 8a; without SUG_OLD_HUBS=1 the brake/hub parts are left out, they are
+# in the body now, block 8b)
 def build_wheel(name, squash=1.0):
-    L = mlod.new_lod(1.0)
-    idx = {}
-    for tri in tris:
-        pidx = []
-        nverts = []
-        for (x, y, z, nx, ny, nz, u, v) in tri:
-            lx, ly, lz = x - cx, y - cy, z - cz
-            lx, lz, nx, nz = -lx, -lz, -nx, -nz          # outer face towards -X (vanilla convention)
-            if squash != 1.0 and ly < 0:
-                ly *= squash
-            key = (round(lx, 4), round(ly, 4), round(lz, 4))
-            if key not in idx:
-                idx[key] = mlod.add_point(L, lx, ly, lz)
-            pidx.append((idx[key], (nx, ny, nz), u, 1.0 - v))
-        r = sum(math.hypot(L.pts[p[0]][1], L.pts[p[0]][2]) for p in pidx) / 3.0
-        tex, mat = (P + 'forester_rim_co.paa', P + 'forester_rim.rvmat') if r < WHEEL_R * 0.70 else (P + 'forester_tyre_co.paa', P + 'forester_tyre.rvmat')
-        fi = mlod.add_face(L, [p[0] for p in pidx], 0, tex, mat, pidx[0][1])
-        for k, p in enumerate(pidx):
-            L.faces[fi]['verts'][k][1] = len(L.normals) if False else L.faces[fi]['verts'][k][1]
-            L.faces[fi]['verts'][k][2] = p[2]; L.faces[fi]['verts'][k][3] = p[3]
+    L = wheel_mesh(squash)
+    if not OLD_HUBS:
+        L = mlod.subset_lod(L, WHEEL_KEEP)
     out = [L]
     # LOD set as in working community wheel proxies (Land Rover / TrailTester mods: Geometry with #Mass# 20,
     # Memory with wheel/ce_center/ce_radius, View Geometry, Fire Geometry)
@@ -1315,6 +1669,45 @@ def build_wheel(name, squash=1.0):
 
 build_wheel('forester_wheel.p3d')
 build_wheel('forester_wheel_destroyed.p3d', squash=0.78)
+
+# ==================================================================== 12. REAL SIZE: one uniform scale of every written model
+# (scale workstream, step 3; constants SCALE / TYRE_R_REAL / DOOR_* at the top). Every point of every LOD is multiplied by
+# SCALE about the model's own origin: the body about (0, 0, 0) = ground under the wheelbase midpoint, symmetric to the
+# WHEELS (x = +-1.228), so the paint symmetry plane x = -0.0127 becomes -0.0071 (the RHD mirror plane follows, rhd_check
+# recovers it from the data); items (doors, hood, trunk, wheels) about their own origin, which is where their proxies sit.
+# Normals are unchanged (uniform scale), #Mass# is kg per point (unchanged; the centre of mass scales with the points).
+# Three things keep ABSOLUTE sizes (their scaled length would mean something else):
+#   - proxy triangles (origin scaled; the up/dir vectors keep their 2 m / 1 m: the triangle only carries orientation)
+#   - Memory damper_X_Y_axis: exactly 1.000 m (model.cfg translation offsets are in axis lengths = metres)
+#   - Memory dial_*_axis: 0.01 m (needle axes; rhd_check checks the length)
+# Door get-in points were placed with pre-divided offsets (DOOR_* above) so they come out absolute too.
+def scale_model(path):
+    lods_ = mlod.parse(path)
+    for L in lods_:
+        old = [tuple(p[:3]) for p in L.pts]
+        for p in L.pts:
+            p[0] *= SCALE; p[1] *= SCALE; p[2] *= SCALE
+        for t in L.tags:
+            if t[1].startswith('proxy:'):
+                for fi in range(len(L.faces)):
+                    if t[2][len(L.pts) + fi]:
+                        vs = [v[0] for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+                        for q in vs[1:]:
+                            for c in range(3):
+                                L.pts[q][c] = L.pts[vs[0]][c] + (old[q][c] - old[vs[0]][c])
+            elif abs(L.res - 1e15) < 1e9 and _re.match(r'^(damper_\d_\d|dial_\w+)_axis$', t[1]):
+                a, b = [i for i in range(len(L.pts)) if t[2][i]]
+                for c in range(3):
+                    L.pts[b][c] = L.pts[a][c] + (old[b][c] - old[a][c])
+    mlod.write(lods_, path)
+
+
+if not NO_SCALE:
+    for _fn in ['forester_rhd.p3d' if RHD else 'forester.p3d'] + ['forester_%s.p3d' % k for k in SLOT] + \
+            ['forester_wheel.p3d', 'forester_wheel_destroyed.p3d']:
+        scale_model(os.path.join(OUT, _fn))
+    log.append('REAL SIZE: all models scaled by %.6f (tyre %.4f -> %.4f m, wheelbase %.3f -> %.4f m, wheel centre y %.4f m)'
+               % (SCALE, WHEEL_R, WHEEL_R * SCALE, WHEEL_Z_R - WHEEL_Z_F, (WHEEL_Z_R - WHEEL_Z_F) * SCALE, WHEEL_R * SCALE))
 
 open(os.path.join(OUT, 'build_assets_rhd.log' if RHD else 'build_assets.log'), 'w').write('\n'.join(log) + '\nDY=%.4f DZ=%.4f\n' % (DY, DZ))
 print('\n'.join(log))

@@ -2,9 +2,10 @@
 // Door / hood / trunk / seat logic follows vanilla CivilianSedan (4 doors, 4 seats), checked against
 // scripts/4_world/entities/vehicles/inheritedcars/civiliansedan.c (BohemiaInteractive/DayZ-Script-Diff, master).
 //
-// Model facts this script depends on (forester.p3d, memory LOD): the model is ~1.8x real size, front is -Z,
+// Model facts this script depends on (forester.p3d, memory LOD): REAL size since the scale step (wheelbase 2.525 m, tyre
+// radius 0.3537 m, roof 1.51 m; it was ~1.8x before), front is -Z,
 // driver at +X (left-hand drive). Seat 0 driver (+X front), 1 co-driver (-X front), 2 cargo1 rear-left (+X),
-// 3 cargo2 rear-right (-X). Engine memory points: ptcenginepos (0, 1.29, -2.46), dmgZone_engine (0, 1.24, -2.46).
+// 3 cargo2 rear-right (-X). Engine memory points: ptcenginepos (0, 0.746, -1.374), dmgZone_engine (0, 0.719, -1.374).
 //
 // Where code runs: [S] server (and offline/singleplayer), [C] client only, [S+C] both (shared logic that must
 // give the same answer on both sides, e.g. action / inventory conditions).
@@ -42,10 +43,11 @@ class SUG_Forester : CarScript
 		// GetEnginePos() ([C], inside #ifndef SERVER). Other native uses are not documented.
 		// Value = memory point ptcenginepos of forester.p3d (engine bay centre). SIGN: the engine reports memory points with x and z
 		// negated relative to the p3d (test run 1: game z = -p3d z; front wheels, lights, vanilla Niva/Sedan all at +Z in game),
-		// so the p3d value (0, 1.29, -2.46) is "0 1.29 2.46" here. It was set to -2.46 (rear of the car) before.
+		// so the p3d value (0, 0.746, -1.374) is "0 0.75 1.37" here (real-size model; was "0 1.29 2.46" on the 1.8x model,
+		// and -2.46 = rear of the car before test run 1).
 		// Was "0 1.0 -1.2" (behind the hood hinge, z=-1.30, i.e. at the dashboard).
 		// Vanilla for comparison: CivilianSedan "0 0.7 1.6", OffroadHatchback "0 0.7 1.2", Sedan_02 "0 0.7 -1.7".
-		SetEnginePos("0 1.29 2.46");
+		SetEnginePos("0 0.75 1.37");
 
 		//! DEPRECATED (still declared in CarScript, kept like vanilla CivilianSedan)
 		m_CarHornShortSoundName = "CivilianSedan_Horn_Short_SoundSet";
@@ -151,18 +153,18 @@ class SUG_Forester : CarScript
 	}
 
 	// [C] 3rd person vehicle camera (DayZPlayerCamera3rdPersonVehicle): orbit distance around
-	// vehicle origin + GetTransportCameraOffset(). Vanilla sedan 4.5 m / offset 1.3 m for a ~1.45 m tall car;
-	// scaled by the model factor 1.8 (roof of this model is at y=2.64, length ~7.4 m).
+	// vehicle origin + GetTransportCameraOffset(). Vanilla sedan 4.5 m / offset 1.3 m for a ~1.45 m tall car: used as is
+	// since the model is real size (roof 1.51 m, length 4.38 m); it was 8.1 m / 2.34 m (x1.8) for the 1.8x model.
 	// Was 5.5 m with the default offset "0 1.3 0" (pivot at mid-body height, view blocked by the tailgate).
 	override float GetTransportCameraDistance()
 	{
-		return 8.1;
+		return 4.5;
 	}
 
 	// [C]
 	override vector GetTransportCameraOffset()
 	{
-		return "0 2.34 0";
+		return "0 1.3 0";
 	}
 
 	// [S+C]
@@ -479,16 +481,16 @@ class SUG_Forester : CarScript
 	}
 
 	// Vanilla 1.5 m (Transport) / 2.0 m (CarScript coolant) are measured from the memory point to the player's
-	// feet. This model is 1.8x larger: pos_fuel is 1.62 m above ground, so 1.5 m could never be reached.
-	// Scaled by 1.8. (ActionFillBrakes also reads GetActionDistanceFuel as distance to the car origin.)
+	// feet. Real-size model: pos_fuel 0.93 m above ground, ptcCoolantPos 0.80 m -> the vanilla values again (they were x1.8 =
+	// 2.7 / 3.6 for the 1.8x model). (ActionFillBrakes also reads GetActionDistanceFuel as distance to the car origin.)
 	override float GetActionDistanceFuel()
 	{
-		return 2.7;
+		return 1.5;
 	}
 
 	override float GetActionDistanceCoolant()
 	{
-		return 3.6;
+		return 2.0;
 	}
 
 	// [S] creates entities (debug spawn / test mission)

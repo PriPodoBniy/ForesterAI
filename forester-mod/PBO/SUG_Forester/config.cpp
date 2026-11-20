@@ -230,9 +230,9 @@ class CfgVehicles
 			"SUGForester_Wheel_2_2"
 		};
 		rotationFlags=4;
-		radiusByDamage[]={0,0.589,0.3,0.52,0.9998,0.43,0.9999,0.35};
-		radius=0.589;
-		width=0.404;
+		radiusByDamage[]={0,0.3537,0.3,0.3123,0.9998,0.2582,0.9999,0.2102};
+		radius=0.3537;
+		width=0.2257;
 		tyreType=0;
 		tyreOffroadResistance=0.80000001;
 		tyreRollResistance=0.012;
@@ -247,8 +247,8 @@ class CfgVehicles
 		displayName="$STR_SUG_Forester_Wheel_Ruined0";
 		descriptionShort="$STR_SUG_Forester_Wheel_Ruined1";
 		model="\SUG_Forester\vehicles\forester_wheel_destroyed.p3d";
-		radius=0.41;
-		width=0.404;
+		radius=0.2462;
+		width=0.2257;
 		tyreType=0;
 		tyreOffroadResistance=0.02;
 		tyreRollResistance=0.60000002;
@@ -716,7 +716,7 @@ class CfgVehicles
 				frontalArea=2.4;
 				dragCoefficient=0.52;
 				downforceCoefficient=0.3;
-				downforceOffset[]={0,0.4,0};
+				downforceOffset[]={0,0.223,0};
 			};
 			drive="DRIVE_AWD";
 			class Engine
@@ -757,11 +757,11 @@ class CfgVehicles
 					maxBrakeTorque=2600;
 					maxHandbrakeTorque=2500;
 					wheelHubMass=12;
-					wheelHubRadius=0.25;
+					wheelHubRadius=0.14;
 					class Differential
 					{
-						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
-						ratio=7.88;
+						// real final drive 4.444 x wheel radius 0.3537/0.3322 (real SF5 speeds per gear, 215/60R16) = 4.732; was 8.471 (r 0.6332), 7.88 (r 0.589), 3.9
+						ratio=4.732;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
@@ -769,8 +769,8 @@ class CfgVehicles
 						stiffness=52000;
 						compression=2400;
 						damping=8200;
-						travelMaxUp=0.115;
-						travelMaxDown=0.108;
+						travelMaxUp=0.0642;
+						travelMaxDown=0.0603;
 					};
 					class Wheels: Wheels
 					{
@@ -791,11 +791,11 @@ class CfgVehicles
 					maxBrakeTorque=1700;
 					maxHandbrakeTorque=3500;
 					wheelHubMass=12;
-					wheelHubRadius=0.25;
+					wheelHubRadius=0.14;
 					class Differential
 					{
-						// real final drive 4.444 x wheel radius 0.589/0.3322 (215/60R16) = 7.88; was 3.9
-						ratio=7.88;
+						// real final drive 4.444 x wheel radius 0.3537/0.3322 (real SF5 speeds per gear, 215/60R16) = 4.732; was 8.471 (r 0.6332), 7.88 (r 0.589), 3.9
+						ratio=4.732;
 						type="DIFFERENTIAL_OPEN";
 					};
 					class Suspension
@@ -803,8 +803,8 @@ class CfgVehicles
 						stiffness=52000;
 						compression=2500;
 						damping=8400;
-						travelMaxUp=0.206;
-						travelMaxDown=0.138;
+						travelMaxUp=0.1151;
+						travelMaxDown=0.0771;
 					};
 					class Wheels: Wheels
 					{
