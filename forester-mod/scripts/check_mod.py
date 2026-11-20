@@ -121,6 +121,25 @@ for r, label in ((RES_VIEWGEO, 'View Geometry'), (RES_FIREGEO, 'Fire Geometry'))
         if ws not in names and ws.lower() not in {n.lower() for n in names}:
             err('%s: no selection %s' % (label, ws))
 
+# points audit 7.1 / 7.2 / 7.3: fluid fill needs radiator (proxy in View + Fire Geometry) and carradiator (View Geometry);
+# the steering wheel needs the drivewheel selection (visual LOD 0) and its memory axis; CfgSlots selection= must exist in the p3d
+for r, label, need in ((RES_VIEWGEO, 'View Geometry', ('radiator', 'battery', 'carradiator')), (RES_FIREGEO, 'Fire Geometry', ('radiator', 'battery'))):
+    Ls = [L for L in lods if res_is(L, r)]
+    for n_ in need:
+        if Ls and n_ not in sels(Ls[0]):
+            err('%s: no selection %s (fluid fill / cursor targeting)' % (label, n_))
+    if Ls and not any(t[1].lower().startswith('proxy:') and 'radiator_car' in t[1].lower() for t in Ls[0].tags):
+        err('%s: no radiator_car proxy' % label)
+if 'drivewheel' not in vis0:
+    err('visual LOD 0: no selection drivewheel (steering wheel animation)')
+if 'drivewheel_axis' not in memsel:
+    err('Memory LOD: no drivewheel_axis')
+if 'steeringwheel' not in mcfg:
+    err('model.cfg: no steeringwheel animation')
+for slot_sel in sorted(set(re.findall(r'class Slot_\w+\s*\{[^}]*?selection="([^"]+)"', cfg))):
+    if slot_sel.lower() not in allsel:
+        err('CfgSlots selection="%s" not found in any LOD' % slot_sel)
+
 # ---- report -------------------------------------------------------------------------------------
 print('checked %s: %d LODs, %d file refs, %d slots, %d string keys' % (os.path.normpath(PBO), len(lods), nrefs, len(declared), len(keys)))
 for w in warnings:

@@ -111,6 +111,8 @@ class SUGTestRunner
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SpeedProbeKick, 1000, false);
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SpeedProbeRead, 1700, false);
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.WheelProbeStep, 1100, false);	// wheel spin probe, ~0.6 s
+		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SteerProbeKick, 2600, false);	// steering source probe (points audit section 6)
+		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SteerProbeRead, 3400, false);
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Finish, 5000, false);
 	}
 
@@ -333,6 +335,30 @@ class SUGTestRunner
 			return;
 		float vAvg = m_WpSumV / (t - m_WpT0);
 		Print("SUGTEST: wheelprobe RESULT dphase/dt " + (m_WpSum / dt) + " per s over " + dt + " s; mean v " + vAvg + " m/s -> expected rad/s v/R " + (vAvg / WHEEL_R_CFG) + ", rev/s v/(2piR) " + (vAvg / (Math.PI2 * WHEEL_R_CFG)) + " (R " + WHEEL_R_CFG + ")");
+	}
+
+	// ---- steering source probe (points audit section 6: is turnFront* in radians or -1..1?) ----------------------------
+	// model.cfg steering_hub_* uses source turnFrontLeft/Right with minValue/maxValue = +-1 and angle +-0.5236 (30 deg): right only
+	// if the source is the normalised -1..1 steering. If it is the wheel angle in radians, the hubs turn only ~52 % of the
+	// real angle (Land Rover / TrailTester use +-pi/2). APIs: Car.SetSteering(float, bool) / Car.GetSteering() (car.c:182-185),
+	// Entity.GetAnimationPhase (entity.c:12, used by the other probes). No driver sits in the car, so the controller may reset
+	// the value: the "steerprobe set" line prints what GetSteering() returned right after the kick. Read the "steerprobe read" line
+	// at full lock: turnFront* ~ +-1 -> normalised, keep model.cfg; clearly larger (e.g. ~0.5 .. 0.6 rad = wheel angle) -> radians,
+	// set minValue/maxValue = +-that range (or angle = +-pi/2 as in the reference mods). steeringwheel is the source of drivewheel
+	// (7.2): its value tells the unit of the wheel animation (model.cfg minValue/maxValue -1..1).
+	void SteerProbeKick()
+	{
+		if (!m_Car)
+			return;
+		m_Car.SetSteering(1.0, false);
+		Print("SUGTEST: steerprobe set 1.0 -> GetSteering " + m_Car.GetSteering());
+	}
+
+	void SteerProbeRead()
+	{
+		if (!m_Car)
+			return;
+		Print("SUGTEST: steerprobe read GetSteering " + m_Car.GetSteering() + " | phase turnFrontLeft " + m_Car.GetAnimationPhase("turnFrontLeft") + " turnFrontRight " + m_Car.GetAnimationPhase("turnFrontRight") + " steeringwheel " + m_Car.GetAnimationPhase("steeringwheel") + " steering_hub_1_1 " + m_Car.GetAnimationPhase("steering_hub_1_1"));
 	}
 
 	void Finish()
