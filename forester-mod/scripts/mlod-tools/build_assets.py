@@ -75,6 +75,12 @@ FBX_OBJ = {'doorFL': 'doorFL', 'doorFR': 'doorFR', 'doorRL': 'doorRL', 'doorRR':
 # (the 8 item models are written as usual, byte-identical). Without the switch nothing below changes: every RHD step is
 # guarded by 'if RHD' (blocks "R1" in section 6, "R1b" after section 7, "R2" before the 10b dial loop). Report: docs/reports/rhd.md
 RHD = os.environ.get('SUG_RHD') == '1' or '--rhd' in sys.argv[3:]
+# ==================================================================== INTERIOR switch (branch forester/interior, docs/reports/interior.md)
+# Closing geometry against the see-through voids (back-face culling) + door cards: inner shells (reversed twins) of the
+# door/hood/tailgate items and of the body paint/glass, door trim panels in the four door items, closing panels in the
+# body (blocks "I1" in section 4, "I2" before the write). SUG_NO_INTERIOR=1 reproduces the models without them byte-for-byte.
+INTERIOR = os.environ.get('SUG_NO_INTERIOR') != '1'
+import interior_build as IB          # noqa: E402  (only used when INTERIOR)
 
 lods = mlod.parse(SRC)
 R0, R1, GEO, MEM, VGEO, FGEO = lods
@@ -286,6 +292,29 @@ def build_item(key):
     sub.tags = [t for t in sub.tags if t[1] in ('#EndOfFile#', '#UVSet#', '#SharpEdges#')]
     mlod.translate(sub, -c[0], -c[1], -c[2])
     sub.res = 1.0
+    if INTERIOR:
+        # I1: inner shell (reversed twin of every face: the skin is seen from inside the car / under the open lid) and,
+        # for doors, the door card (interior material, door-card region of the interior atlas). All new points lie inside
+        # the item's bounding box, so the hinge axes / get-in points read from the written LOD 0 (bb_of) do not move and
+        # the Geometry / View / Fire boxes stay as they are.
+        _n0 = len(sub.faces)
+        _tw = IB.flip_faces(sub, list(range(_n0)))
+        _nc = 0
+        if key.startswith('door'):
+            _own = set(fids)
+            _obs = []
+            for _fi, _f in enumerate(R1.faces):
+                if _fi in _own or _f['mat'] == MATS['Windows'][1] or not _f['tex']:
+                    continue
+                _ps = [tuple(R1.pts[_v[0]][_k] - c[_k] for _k in range(3)) for _v in _f['verts'][:_f['nv']]]
+                if all(mn[_k] - c[_k] - 0.1 < sum(_p[_k] for _p in _ps) / len(_ps) < mx[_k] - c[_k] + 0.1 for _k in range(3)):
+                    for _k in range(1, _f['nv'] - 1):
+                        _obs.append((_ps[0], _ps[_k], _ps[_k + 1]))
+            _cf, _bb = IB.door_card(sub, _n0, key, c, _obs, DY, DZ, MATS['Interior'][0], MATS['Interior'][1], log)
+            _nc = len(_cf)
+            assert all(mn[_k] - c[_k] - 1e-6 <= _bb[0][_k] and _bb[1][_k] <= mx[_k] - c[_k] + 1e-6 for _k in range(3)), \
+                ('door card outside the door bounding box', key, _bb, mn, mx)
+        log.append('I1 %s: %d inner-shell faces, %d door-card faces (was %d faces)' % (key, len(_tw), _nc, _n0))
     bone = SLOT[key][1]
     allf = list(range(len(sub.faces)))
     win = [i for i in allf if sub.faces[i]['mat'].endswith('forester_glass.rvmat')]
@@ -1527,6 +1556,11 @@ def rhd_transform(L, mirror, shift, c):
     return ndup, nndup
 
 
+if INTERIOR:
+    # I2a: reversed twins of the A-pillar trim faces that face the body side (before R2: RHD mirrors them with the trims)
+    for _L in (lods[0], lods[1]):
+        IB.apillar_twins(_L, MATS, log)
+
 NEEDLES = {}                       # LOD res -> needle_parts() of the unmirrored LOD (both variants, used by block 10c)
 for _L in (lods[0], lods[1]):
     _cab, _drop = rhd_cabin_faces(_L)
@@ -1762,6 +1796,18 @@ assert max(abs(_c0[i] - _c1[i]) for i in range(3)) < 1e-6        # both visual L
 _a1 = [_c0[i] - DRIVEWHEEL_AXIS_LEN * _n0[i] for i in range(3)]
 mp('drivewheel_axis', tuple(_c0), tuple(_a1))
 log.append('axis drivewheel_axis (Memory LOD): (%.4f, %.4f, %.4f) -> (%.4f, %.4f, %.4f), toward the dashboard' % (tuple(_c0) + tuple(_a1)))
+
+# ==================================================================== I2. INTERIOR: inner shell + closing panels of the body
+# Runs last on the final visual LODs (after RHD mirroring and every selection step), identically for LHD and RHD (it reads
+# only paint/glass faces, which RHD does not touch, and fixed positions). Pre-scale units, final frame.
+if INTERIOR:
+    for _L in (lods[0], lods[1]):
+        _fl = [i for i, f in enumerate(_L.faces) if f['tex'] in (MATS['Paint'][0], MATS['Windows'][0])]
+        _n0 = len(_L.faces)
+        _tw = IB.flip_faces(_L, _fl)
+        log.append('I2 body inner shell (LOD res %s): %d reversed twins of paint/glass faces (was %d faces)' % (_L.res, len(_tw), _n0))
+        _bc = IB.body_closing(_L, MATS, V2_BOWL_TEX, log)
+        log.append('I2 body closing (LOD res %s): %s, total %d faces now' % (_L.res, ', '.join('%s %d' % (k, len(v)) for k, v in _bc.items()), len(_L.faces)))
 
 mlod.write(lods, os.path.join(OUT, 'forester_rhd.p3d' if RHD else 'forester.p3d'))
 
