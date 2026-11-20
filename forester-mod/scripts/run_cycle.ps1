@@ -146,6 +146,23 @@ if (-not $NoBuild) {
     # RHD model.cfg: same template, needs Python only (no vanilla config)
     if ($doRhd -and -not $SkipConfig -and $Python) { & $Python -I (Join-Path $tools 'build_config.py') --rhd $pboRhd | Select-Object -Last 1 }
 
+    # ---- 2b. textures without a committed .paa (forester_gauges_co: the models reference it, only its PNG is in git) ---
+    # RUN_TEST.bat converts textures before this script, but convert_textures.ps1 looks for ImageToPAA only in the default
+    # Steam folder / registry. Here the DayZ Tools found above (or passed with -DayZTools) are used for every missing .paa,
+    # otherwise AddonBuilder/binarize would meet a missing texture.
+    $i2p = [IO.Path]::Combine($DayZTools, 'Bin\ImageToPAA\ImageToPAA.exe')
+    $noPaa = @(Get-ChildItem (Join-Path $mod 'textures-src') -Filter '*.png' -File -ErrorAction SilentlyContinue |
+        Where-Object { -not (Test-Path (Join-Path $pbo ('data\' + $_.BaseName + '.paa'))) } | ForEach-Object { $_.BaseName })
+    if ($noPaa.Count -gt 0) {
+        if (Test-Path $i2p) {
+            "textures   : no .paa yet for $($noPaa -join ', '), converting with $i2p"
+            try { & (Join-Path $PSScriptRoot 'convert_textures.ps1') -ImageToPAA $i2p -Only $noPaa -NoBackup | Select-Object -Last 2 }
+            catch { "textures   : conversion failed: $_" }
+        } else {
+            "WARNING: no .paa for $($noPaa -join ', ') and no ImageToPAA at $i2p : the build may fail or the texture is missing."
+        }
+    }
+
     # ---- 3. AddonBuilder: SUG_Forester.pbo ---------------------------------------------------------------
     foreach ($d in $out, $tmp) {
         New-Item -ItemType Directory -Force $d | Out-Null
@@ -200,7 +217,14 @@ Get-ChildItem $addons -Filter *.pbo -ErrorAction SilentlyContinue | ForEach-Obje
 $modArg = $testMod
 if (-not $SkipRHD -and (Get-ChildItem $addonsRhd -Filter *.pbo -ErrorAction SilentlyContinue)) {
     Get-ChildItem $addonsRhd -Filter *.pbo | ForEach-Object { '  {0,-28} {1,10:N0} bytes  {2}' -f $_.Name, $_.Length, $_.LastWriteTime }
-    $modArg = "$testMod;$testModRhd"
+    # SUG_Forester_RHD has requiredAddons {SUG_Forester, SUG_Forester_Sounds}: without the sound PBO (-SkipSounds or a failed
+    # sound build) DayZ stops at start-up with "Addon 'SUG_Forester_RHD' requires addon 'SUG_Forester_Sounds'" and the whole
+    # test is lost. Then run the main mod only.
+    if (Test-Path (Join-Path $addons 'SUG_Forester_Sounds.pbo')) {
+        $modArg = "$testMod;$testModRhd"
+    } else {
+        "RHD add-on NOT loaded: it requires SUG_Forester_Sounds.pbo, which is not in $addons (the test runs with the main mod only)."
+    }
 }
 "mods       : $modArg"
 
