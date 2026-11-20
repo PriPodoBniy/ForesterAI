@@ -12,7 +12,7 @@ of the textured LOD 0, so the result can be judged without the game).
 The paint texture is BAKED BY MODEL POSITION: every Paint face of the committed models
 (PBO/SUG_Forester/vehicles/forester.p3d + door/hood/trunk items) is rasterised into its UV
 triangle, the model-space position is interpolated per texel and coloured from it
-(two-tone SF5 look: body colour above the belt line, 49B Slate Grey lower body + bumpers,
+(default now plain black 47A; two-tone SF5 look available: body colour above the belt line, 49B Slate Grey lower body + bumpers,
 dark panel gaps along the open edges of doors/hood/tailgate and the openings in the body,
 black rubber seals around the glass, lamp colours on the light selections).
 => re-run this script whenever the model workstream changes paint UVs or geometry.
@@ -39,7 +39,9 @@ from array import array
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.normpath(os.path.join(HERE, '..', '..'))          # forester-mod
-VEH = os.path.join(MOD, 'PBO', 'SUG_Forester', 'vehicles')
+# env SUG_TEXGEN_VEH: bake from other models, e.g. the UNSCALED build (SUG_NO_SCALE=1 build_assets.py): gap/seal/belt
+# widths in this file are in pre-scale model units; UVs are identical, so the baked maps are valid for the scaled model
+VEH = os.environ.get('SUG_TEXGEN_VEH') or os.path.join(MOD, 'PBO', 'SUG_Forester', 'vehicles')
 sys.path.insert(0, HERE)
 import paint_gloss                       # paint gloss presets (shared with build_config.py), see paint_gloss.py
 PAINT_GLOSS = paint_gloss.name_from(sys.argv[1:] if __name__ == '__main__' else ())   # 'mid' default; --paint-gloss low|high, env SUG_PAINT_GLOSS
@@ -62,7 +64,7 @@ SCHEMES = {
     'black': ('47A', None),
     'white': ('51E', None),
 }
-DEFAULT_SCHEME = 'silver_slate'
+DEFAULT_SCHEME = 'black'          # owner's choice (2026-11): plain black car; was 'silver_slate'
 
 # model space (forester.p3d, metres of the model; the model is ~1.75x a real SF5):
 #   front = -Z, driver = +X, ground (wheel bottom) = y 0, wheel centre y 0.589, wheel top y 1.178
