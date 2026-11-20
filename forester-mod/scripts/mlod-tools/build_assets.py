@@ -46,6 +46,12 @@ SRC_SEL = {'door_1_1': 'doorFL', 'door_2_1': 'doorFR', 'door_1_2': 'doorRL', 'do
 FBX_OBJ = {'doorFL': 'doorFL', 'doorFR': 'doorFR', 'doorRL': 'doorRL', 'doorRR': 'doorRR', 'hood': 'hood',
            'trunk': 'trunk', 'bode': 'bode'}
 
+# ==================================================================== RHD switch (right-hand-drive add-on @SUG_Forester_RHD)
+# python build_assets.py fbx_data.json <out> --rhd   (or env SUG_RHD=1)  ->  writes forester_rhd.p3d INSTEAD of forester.p3d
+# (the 8 item models are written as usual, byte-identical). Without the switch nothing below changes: every RHD step is
+# guarded by 'if RHD' (blocks "R1" in section 6, "R1b" after section 7, "R2" before the 10b dial loop). Report: docs/reports/rhd.md
+RHD = os.environ.get('SUG_RHD') == '1' or '--rhd' in sys.argv[3:]
+
 lods = mlod.parse(SRC)
 R0, R1, GEO, MEM, VGEO, FGEO = lods
 fbx = json.load(open(FBX_JSON))
@@ -286,6 +292,25 @@ allc = mem_point('pos codriver')
 codriver_pos = [p for p in allc if p[2] < 3.0][0]
 rear = sorted([p for p in allc if p[2] > 3.0], key=lambda p: -p[0])
 cargo1_pos, cargo2_pos = rear[0], rear[1]
+# -------------------------------------------------------------------- R1. RHD: driver <-> front passenger (only with RHD)
+# The cabin is mirrored (block R2) across the BODY symmetry plane x = RHD_C. RHD_C is measured from the paint shell: it is
+# -0.0127, not 0 (61 % of paint vertices have a mirror partner within 2 mm at -0.012, 0 % at 0.000; the dashboard and
+# console are built around it too). Both front positions are mirrored with the same plane, so the driver point/proxy/seat
+# box lands exactly where the mirrored driver seat and steering wheel are (a plain swap with pos_codriver would put the
+# driver 3.9 cm off the mirrored seat: the source points are not symmetric, +0.7274 vs -0.7143).
+# Names stay: pos_driver/crewDriver/seat_driver = driver (now car's right, -X), *_codriver = passenger (now +X).
+# Everything built from drv/codriver_pos follows: memory pos_*(_dir), crew proxies (res LODs, View/Fire Geometry),
+# seat_* boxes (Geometry/View/Fire). Rear seats (cargo1 +X, cargo2 -X) are not touched.
+if RHD:
+    _px = [R1.pts[v[0]][0] for f in R1.faces if f['tex'] == MATS['Paint'][0] for v in f['verts'][:f['nv']]]
+    RHD_C = round((min(_px) + max(_px)) / 2.0, 4)
+
+    def rhd_mx(p):
+        return (2.0 * RHD_C - p[0], p[1], p[2])
+    log.append('RHD: mirror plane x=%.4f (paint x %.4f..%.4f); driver %s -> %s, co-driver %s -> %s'
+               % (RHD_C, min(_px), max(_px), [round(v, 4) for v in drv], [round(v, 4) for v in rhd_mx(drv)],
+                  [round(v, 4) for v in codriver_pos], [round(v, 4) for v in rhd_mx(codriver_pos)]))
+    drv, codriver_pos = rhd_mx(drv), rhd_mx(codriver_pos)
 WHEELS = {'wheel_1_1': (WHEEL_X, WHEEL_CY, WHEEL_Z_F), 'wheel_2_1': (-WHEEL_X, WHEEL_CY, WHEEL_Z_F),
           'wheel_1_2': (WHEEL_X, WHEEL_CY, WHEEL_Z_R), 'wheel_2_2': (-WHEEL_X, WHEEL_CY, WHEEL_Z_R)}
 NIVA_WHEELS = os.environ.get('NIVA_WHEELS') == '1'
@@ -348,6 +373,21 @@ lo, hi = bb_of('door_1_2'); mp('axis_doors_cargo1', (hi[0] - 0.05, lo[1], lo[2] 
 lo, hi = bb_of('door_2_2'); mp('axis_doors_cargo2', (lo[0] + 0.05, lo[1], lo[2] + 0.03), (lo[0] + 0.05, hi[1], lo[2] + 0.03))
 lo, hi = bb_of('hood');     mp('axis_doors_hood', (lo[0], hi[1], hi[2] - 0.05), (hi[0], hi[1], hi[2] - 0.05))
 lo, hi = bb_of('trunk');    mp('axis_doors_trunk', (lo[0], hi[1], lo[2] + 0.05), (hi[0], hi[1], lo[2] + 0.05))
+# -------------------------------------------------------------------- R1b. RHD: door condition points seat_con_* (only with RHD)
+# Vanilla ActionGetInTransport.ActionCondition needs CarScript.CanReachSeatFromDoors(seat selection, player pos, 1.0): the
+# memory point GetDoorConditionPointFromSelection() names (seat_driver -> seat_con_1_1, seat_codriver -> seat_con_2_1,
+# seat_cargo1 -> seat_con_1_2, seat_cargo2 -> seat_con_2_2; carscript.c) must exist and be within 1 m of the player,
+# height ignored. forester.p3d has none of them (main-mod issue, see the report). The RHD model gets them, mapped by SEAT,
+# not by side: seat_con_1_1 (driver) stands outside the RIGHT front door. Each point: 0.5 m outside the door skin,
+# ground height, at the seat's z.
+if RHD:
+    for _name, _key, _seat in (('seat_con_1_1', 'door_2_1', drv), ('seat_con_2_1', 'door_1_1', codriver_pos),
+                               ('seat_con_1_2', 'door_1_2', cargo1_pos), ('seat_con_2_2', 'door_2_2', cargo2_pos)):
+        lo, hi = bb_of(_key)
+        assert (_seat[0] > 0) == (lo[0] + hi[0] > 0) and lo[2] < _seat[2] < hi[2], (_name, _key, lo, hi, _seat)
+        mp(_name, (hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, WHEEL_CY - WHEEL_R, _seat[2]))
+        log.append('RHD: %s outside %s at x=%.3f z=%.3f (door z %.3f..%.3f)'
+                   % (_name, _key, hi[0] + 0.5 if _seat[0] > 0 else lo[0] - 0.5, _seat[2], lo[2], hi[2]))
 
 # -------------------------------------------------------------------- 8. proxies in the resolution LODs
 Y = (0.0, 1.0, 0.0)
@@ -646,10 +686,181 @@ def apply_gauge_uvs(L):
     assert o == len(t0[2])
 
 
+# -------------------------------------------------------------------- R2. RHD: mirror the cabin interior (only with RHD)
+# Runs on the final (translated) visual LODs res 1/2, BEFORE the dial loop below, so 10b maps the dial faces of the
+# mirrored cluster with the unchanged contract (roles by position as the new driver sees them, u to the driver's right =
+# model -X, text not mirrored). What moves:
+#   cabin  = faces textured forester_interior_co / forester_gauges_co whose connected component (shared point indices,
+#            all faces of the LOD) has no other material. This drops exactly 1 face (rear face of the engine-bay box in
+#            front of the firewall, z=-1.345, material from nearest_material); everything else on the interior texture
+#            (dashboard, cluster, light_dashboard, steering wheel, pedals, console, seats, headliner, trunk trim) moves.
+#   needles = cabin faces (not light_dashboard) in front of each dial face (0..15 mm along its normal, inside 0.9 of its
+#            radius): TRANSLATED onto the mirrored dial centre, not mirrored, so their rest angle (down-left, start of
+#            the scale) is kept; a mirrored needle would rest at the END of the scale.
+# Every other face (paint, glass, chassis, proxies) and every other LOD stays as built.
+# Traps handled: mirrored faces get x -> 2c-x on their points, normals mirrored (n.x = -n.x), vertex order reversed
+# (point, normal, u, v move together) and the per-face UVs reversed in EVERY #UVSet# tag; a point (or normal) also used
+# by a face that does not get the same transform is DUPLICATED (selection / #Selected# bytes copied), never moved;
+# face indices do not change, so per-face selection bytes stay valid.
+RHD_NEEDLE_MODE = 'translate'      # 'mirror' = literal mirror image (needles would rest at the right end of the scale)
+
+
+def rhd_cabin_faces(L):
+    cab_tex = (MATS['Interior'][0], GAUGE_TEX)
+    par_ = {}
+
+    def fnd(a):
+        while par_.setdefault(a, a) != a:
+            par_[a] = par_[par_[a]]; a = par_[a]
+        return a
+    for f in L.faces:
+        vs = [v[0] for v in f['verts'][:f['nv']]]
+        for v in vs[1:]:
+            par_[fnd(v)] = fnd(vs[0])
+    comp = [fnd(f['verts'][0][0]) for f in L.faces]
+    mixed = set(c for c, f in zip(comp, L.faces) if f['tex'] not in cab_tex)
+    cab = [i for i, f in enumerate(L.faces) if f['tex'] in cab_tex and comp[i] not in mixed]
+    dropped = [i for i, f in enumerate(L.faces) if f['tex'] in cab_tex and comp[i] in mixed]
+    return cab, dropped
+
+
+def rhd_needles(L, cab):
+    """-> {face index: dx} for the needle faces in front of the 4 dial faces (found on the unmirrored LOD)."""
+    dash_ = set(mlod.sel_faces(L, 'light_dashboard'))
+    par_ = {}
+
+    def fnd(a):
+        while par_.setdefault(a, a) != a:
+            par_[a] = par_[par_[a]]; a = par_[a]
+        return a
+    cand = [i for i in cab if i not in dash_]
+    for fi in cand:
+        vs = [v[0] for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+        for v in vs[1:]:
+            par_[fnd(v)] = fnd(vs[0])
+    comps_ = {}
+    for fi in cand:
+        comps_.setdefault(fnd(L.faces[fi]['verts'][0][0]), []).append(fi)
+    out = {}
+    for name, fl in gauge_faces(L).items():
+        ps = [L.pts[v[0]][:3] for fi in fl for v in L.faces[fi]['verts'][:3]]
+        c0 = [(min(p[k] for p in ps) + max(p[k] for p in ps)) / 2.0 for k in range(3)]   # disc: bbox centre = centre
+        rad = (max(p[0] for p in ps) - min(p[0] for p in ps)) / 2.0                     # x is in the dial plane
+        f0 = [L.pts[v[0]][:3] for v in L.faces[fl[0]]['verts'][:3]]
+        a = [f0[1][k] - f0[0][k] for k in range(3)]; b = [f0[2][k] - f0[0][k] for k in range(3)]
+        n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+        ln = math.sqrt(sum(x * x for x in n)); n = [x / ln for x in n]
+        if n[2] < 0:
+            n = [-x for x in n]                            # toward the driver (+Z)
+        # a needle part = a whole connected component lying within the bezel's outer radius (1.06 x face radius) and
+        # -6..+12 mm from the face plane (the hub pin reaches 3 mm behind the face, the pointer sits 2..4 mm in front)
+        nd = []
+        for cfl in comps_.values():
+            ok = True
+            for fi in cfl:
+                for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]:
+                    d = [L.pts[v[0]][k] - c0[k] for k in range(3)]
+                    h = sum(d[k] * n[k] for k in range(3))
+                    r = math.sqrt(max(0.0, sum(x * x for x in d) - h * h))
+                    if not (-0.006 < h < 0.012 and r < 1.06 * rad):
+                        ok = False
+                        break
+                if not ok:
+                    break
+            if ok:
+                nd += cfl
+        cx = c0[0]
+        assert 60 <= len(nd) <= 200, (name, len(nd))
+        for fi in nd:
+            assert fi not in out
+            out[fi] = 2.0 * (RHD_C - cx)                    # hub: old dial centre -> mirrored dial centre
+        log.append('RHD needle on %s dial (LOD res %s): %d faces, dial centre x %.4f -> %.4f'
+                   % (name, L.res, len(nd), cx, 2.0 * RHD_C - cx))
+    return out
+
+
+def rhd_transform(L, mirror, shift, c):
+    """mirror: face indices reflected across x=c; shift: {face index: dx} translated along x. Returns stats."""
+    # per-point data handled below: selections, #Selected#, #Lock# (bytes); a tag type not listed here would need care
+    assert all(mlod.is_selection(t[1]) or t[1] in ('#UVSet#', '#Selected#', '#Lock#', '#EndOfFile#') for t in L.tags)
+    mode = {}
+    for fi in mirror:
+        mode[fi] = 'm'
+    for fi, dx in shift.items():
+        assert fi not in mode
+        mode[fi] = ('s', dx)
+    puse = {}                                              # point -> set of modes ('-' = untouched face)
+    for fi, f in enumerate(L.faces):
+        for v in f['verts'][:f['nv']]:
+            puse.setdefault(v[0], set()).add(mode.get(fi, '-'))
+    seltags = [t for t in L.tags if mlod.is_selection(t[1]) or t[1] in ('#Selected#', '#Lock#')]
+    pmap = {}                                              # (point, mode) -> point index to use
+    ndup = 0
+    for p in sorted(puse):
+        ms = sorted((m for m in puse[p] if m != '-'), key=str)
+        for k, m in enumerate(ms):
+            if k == 0 and '-' not in puse[p]:
+                q = p                                          # used by this transform only: move in place
+            else:
+                q = mlod.add_point(L, *L.pts[p])               # shared: duplicate, the original stays where it is
+                for t in seltags:
+                    t[2][q] = t[2][p]
+                ndup += 1
+            pmap[(p, m)] = q
+    x0 = {p: L.pts[p][0] for (p, m) in pmap}              # original x (a point moved in place is also a copy source)
+    for (p, m), q in pmap.items():
+        L.pts[q][0] = 2.0 * c - x0[p] if m == 'm' else x0[p] + m[1]
+    # normals of mirrored faces: mirror in place unless another face (any other mode) uses them -> duplicate
+    nuse = {}
+    for fi, f in enumerate(L.faces):
+        for v in f['verts'][:f['nv']]:
+            nuse.setdefault(v[1], set()).add(mode.get(fi) == 'm')
+    nmap = {}
+    nndup = 0
+    for fi in mirror:
+        for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]:
+            ni = v[1]
+            if ni not in nmap:
+                if nuse[ni] == {True}:
+                    nmap[ni] = ni
+                else:
+                    nmap[ni] = len(L.normals); L.normals.append(list(L.normals[ni])); nndup += 1
+                L.normals[nmap[ni]][0] = -L.normals[ni][0]
+    # per-face UV offsets in the #UVSet# tags (u32 set index, then per face per vertex f32 u, v)
+    uvoff = []; o = 4
+    for f in L.faces:
+        uvoff.append(o); o += 8 * f['nv']
+    uvtags = [t for t in L.tags if t[1] == '#UVSet#']
+    for t in uvtags:
+        assert len(t[2]) == o
+    for fi, f in enumerate(L.faces):
+        m = mode.get(fi)
+        if m is None:
+            continue
+        nv = f['nv']
+        for k in range(nv):
+            f['verts'][k][0] = pmap[(f['verts'][k][0], m)]
+        if m == 'm':
+            f['verts'][:nv] = [[v[0], nmap[v[1]], v[2], v[3]] for v in reversed(f['verts'][:nv])]
+            for t in uvtags:
+                blk = [t[2][uvoff[fi] + 8 * k:uvoff[fi] + 8 * k + 8] for k in range(nv)]
+                t[2][uvoff[fi]:uvoff[fi] + 8 * nv] = b''.join(reversed(blk))
+    return ndup, nndup
+
+
+if RHD:
+    for _L in (lods[0], lods[1]):
+        _cab, _drop = rhd_cabin_faces(_L)
+        _shift = rhd_needles(_L, _cab) if RHD_NEEDLE_MODE == 'translate' else {}
+        _mir = [i for i in _cab if i not in _shift]
+        _nd, _nnd = rhd_transform(_L, _mir, _shift, RHD_C)
+        log.append('RHD cabin (LOD res %s): %d faces mirrored, %d needle faces translated, %d interior faces kept %s, '
+                   '%d points / %d normals duplicated' % (_L.res, len(_mir), len(_shift), len(_drop), _drop, _nd, _nnd))
+
 for _L in (lods[0], lods[1]):
     apply_gauge_uvs(_L)
 
-mlod.write(lods, os.path.join(OUT, 'forester.p3d'))
+mlod.write(lods, os.path.join(OUT, 'forester_rhd.p3d' if RHD else 'forester.p3d'))
 
 # item models: translate item centres into the lifted frame is NOT needed (items are local);
 # but the proxy positions inside forester.p3d were translated together with everything else. Good.
@@ -701,6 +912,6 @@ def build_wheel(name, squash=1.0):
 build_wheel('forester_wheel.p3d')
 build_wheel('forester_wheel_destroyed.p3d', squash=0.78)
 
-open(os.path.join(OUT, 'build_assets.log'), 'w').write('\n'.join(log) + '\nDY=%.4f DZ=%.4f\n' % (DY, DZ))
+open(os.path.join(OUT, 'build_assets_rhd.log' if RHD else 'build_assets.log'), 'w').write('\n'.join(log) + '\nDY=%.4f DZ=%.4f\n' % (DY, DZ))
 print('\n'.join(log))
 print('DY', DY, 'DZ', DZ)
