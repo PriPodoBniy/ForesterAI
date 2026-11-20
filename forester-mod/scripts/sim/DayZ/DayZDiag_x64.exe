@@ -1,0 +1,3 @@
+#!/bin/bash
+for a in "$@"; do case "$a" in -profiles=*) P="${a#-profiles=}";; -mod=*) M="${a#-mod=}";; esac; done
+mkdir -p "$P"; echo "SUGTEST: main() mod=$M" > "$P/script_1.log"; echo "Load entity type 'SUG_Forester'" > "$P/error_1.log"; echo "sug_forester rpt line" > "$P/DayZDiag_x64.RPT"; sleep 1
