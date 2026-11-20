@@ -12,6 +12,8 @@ the add-on sources. Prints the numbers quoted in docs/reports/rhd.md:
               crew proxy; no point is shared between a moved and an unmoved face; winding vs stored normal consistent;
               #UVSet# set 0 == face records; mirrored driver seat vs original passenger seat; steering wheel / cluster x;
               dial UV cells, bboxes and u~x / v~y correlations
+  needles   : dial_* selections (faces, orange procedural texture), dial_*_axis memory points (centre of the dial of the needle's
+              role, 1 cm toward the driver), needle offset from its dial equal in LHD and RHD
   positions : memory points, crew proxies, seat boxes
 """
 import math, os, re, sys, csv
@@ -288,6 +290,43 @@ if big != ['tacho', 'speedo'] or small != ['temp', 'fuel'] or any(r[5] > -0.99 o
         or any(r[0] > 0 for r in g):
     err('RHD dials: roles/cells/orientation wrong: %s' % [(round(r[0], 3), r[2]) for r in g])
 
+# ---- needles: selections dial_*, memory axes dial_*_axis, colour ---------------------------------------------
+# build_assets.py block 10c. Both models: every needle is its own selection (both visual LODs) with the expected face
+# count and an orange procedural texture; the memory axis starts on the dial centre of ITS ROLE (RHD: the mirrored cluster
+# swaps roles inside each size class, the needles are translated to the dial of their role) and points 1 cm toward the driver.
+# The needle's offset from its dial centre (needle bbox centre x - dial centre x) must be the same in LHD and RHD: if an RHD
+# needle sat on the wrong dial (e.g. on its own mirror image) this would be off by 0.1..0.5 m.
+DIAL_SEL = (('tacho', 'dial_rpm', 112), ('speedo', 'dial_speed', 112), ('temp', 'dial_temp', 110), ('fuel', 'dial_fuel', 110))
+dial_cx = {tag: {r[2]: r[0] for r in gauges(L)} for tag, L in (('LHD', a), ('RHD', b))}
+needle_off = {}
+for tag, MODEL in (('LHD', A), ('RHD', B)):
+    for role, sel, nfaces in DIAL_SEL:
+        for li in (0, 1):
+            L = MODEL[li]
+            fl = mlod.sel_faces(L, sel)
+            if len(fl) != nfaces:
+                err('%s LOD %d: selection %s has %d faces, expected %d' % (tag, li, sel, len(fl), nfaces))
+            if any(not L.faces[fi]['tex'].startswith('#(argb') for fi in fl):
+                err('%s LOD %d: needle %s has faces without the procedural colour texture' % (tag, li, sel))
+        L = MODEL[1]
+        xs = [L.pts[p][0] for p in mlod.sel_points(L, sel)]
+        ax = [MODEL[mem].pts[p] for p in mlod.sel_points(MODEL[mem], sel + '_axis')]
+        if len(ax) != 2:
+            err('%s: %s_axis has %d points' % (tag, sel, len(ax)))
+            continue
+        d = [ax[1][k] - ax[0][k] for k in range(3)]
+        ln = math.sqrt(sum(x * x for x in d))
+        if abs(ln - 0.01) > 2e-5 or d[2] < 0.95 * ln or abs(d[0]) > 1e-3 * ln:
+            err('%s: %s_axis is not 1 cm toward the driver (+Z side, in the dial normal): %s' % (tag, sel, [round(x, 5) for x in d]))
+        if abs(ax[0][0] - dial_cx[tag][role]) > 5e-4:
+            err('%s: %s_axis starts at x %.4f, the %s dial centre is x %.4f' % (tag, sel, ax[0][0], role, dial_cx[tag][role]))
+        needle_off[(tag, role)] = (min(xs) + max(xs)) / 2.0 - dial_cx[tag][role]
+        print('needle    : %s %-10s %3d faces, axis (%.4f, %.4f, %.4f) len %.4f dir (%.3f, %.3f, %.3f), needle bbox centre - dial centre x = %+.4f'
+              % (tag, sel, nfaces, ax[0][0], ax[0][1], ax[0][2], ln, d[0] / ln, d[1] / ln, d[2] / ln, needle_off[(tag, role)]))
+for role, sel, nfaces in DIAL_SEL:
+    if abs(needle_off[('LHD', role)] - needle_off[('RHD', role)]) > 5e-4:
+        err('needle %s sits differently on its dial in RHD (%+.4f vs LHD %+.4f)' % (sel, needle_off[('RHD', role)], needle_off[('LHD', role)]))
+
 # ---- positions --------------------------------------------------------------------------------------
 print('memory (LHD -> RHD), mirror plane c=%.4f:' % RC)
 names = sorted({t[1] for t in B[mem].tags if mlod.is_selection(t[1])})
@@ -299,6 +338,8 @@ for n in names:
         print('   %-18s %s -> %s' % (n, x, y))
 # The LHD model now has seat_con_* too (coordinator fix: without them nobody can get in): the rear ones are identical,
 # only the front pair swaps sides. Older LHD models without seat_con_* show all four as changed.
+# dial_*_axis (needle axes) legitimately move with the mirrored dials: they are checked in the needles section above.
+diff = [n for n in diff if not re.match(r'dial_\w+_axis$', n)]
 if sorted(diff) not in (sorted(['pos_driver', 'pos_driver_dir', 'pos_codriver', 'pos_codriver_dir',
                                 'seat_con_1_1', 'seat_con_2_1']),
                         sorted(['pos_driver', 'pos_driver_dir', 'pos_codriver', 'pos_codriver_dir',
@@ -332,7 +373,7 @@ used = set()
 for L in B:
     for f in L.faces:
         for x in (f['tex'], f['mat']):
-            if x:
+            if x and not x.startswith('#('):    # '#(argb,..)color(..)' = procedural texture (needles), no file
                 used.add(x)
 for x in sorted(used):
     rel = x.replace('\\', '/')

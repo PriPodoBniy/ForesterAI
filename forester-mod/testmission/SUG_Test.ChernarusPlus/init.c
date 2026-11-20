@@ -261,6 +261,12 @@ class SUGTestRunner
 		Print("SUGTEST: phases after: driver " + m_Car.GetAnimationPhase("DoorsDriver") + " hood " + m_Car.GetAnimationPhase("DoorsHood") + " damper11 " + m_Car.GetAnimationPhase("damper_1_1"));
 		if (m_Rhd)	// expected: right front door open -> seat 0 (driver) 1, seat 1 (co-driver, left door closed) 0
 			Print("SUGTEST: rhd RHD DoorsCoDriver " + m_Rhd.GetAnimationPhase("DoorsCoDriver") + " DoorsDriver " + m_Rhd.GetAnimationPhase("DoorsDriver") + " canGetThrough seat0 " + m_Rhd.CrewCanGetThrough(0) + " seat1 " + m_Rhd.CrewCanGetThrough(1));
+		// dashboard needles: the model.cfg sources rpm / speed / coolant / fuel (Entity.GetAnimationPhase(string), entity.c:12).
+		// Unverified: whether this native getter accepts those engine sources (they are not config AnimationSources); the engine
+		// is off here, so 0 would be expected anyway. Real check = look at the needles in game (docs/reports/model.md).
+		Print("SUGTEST: needles FOREST rpm " + m_Car.GetAnimationPhase("rpm") + " speed " + m_Car.GetAnimationPhase("speed") + " coolant " + m_Car.GetAnimationPhase("coolant") + " fuel " + m_Car.GetAnimationPhase("fuel"));
+		if (m_Rhd)
+			Print("SUGTEST: needles RHD rpm " + m_Rhd.GetAnimationPhase("rpm") + " speed " + m_Rhd.GetAnimationPhase("speed") + " coolant " + m_Rhd.GetAnimationPhase("coolant") + " fuel " + m_Rhd.GetAnimationPhase("fuel"));
 		Print("SUGTEST: DONE");
 		Quit();
 	}
