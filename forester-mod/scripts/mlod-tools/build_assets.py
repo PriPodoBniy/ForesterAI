@@ -645,6 +645,72 @@ lods[1].res = 2.0
 # -------------------------------------------------------------------- 10. global translation, write
 for L in lods:
     mlod.translate(L, 0.0, DY, DZ)
+
+# ==================================================================== V. VISUAL FIXES FROM THE FIRST IN-GAME TEST (branch forester/visual)
+# Works in the current unscaled model space (after the translation above: front = -Z, ground y = 0, wheel centre y = 0.589).
+# Blocks V1 (engine-bay box), V2 (headlight lens backing + bulb proxies), V3 (rear-window UV) are self-contained.
+# Report: docs/reports/textures.md, "Визуальные правки по скринам".
+def v_components(L):
+    """-> list of face-index lists: connected components, points welded by position (1e-4)."""
+    key, rep = {}, []
+    for i, p in enumerate(L.pts):
+        rep.append(key.setdefault((round(p[0], 4), round(p[1], 4), round(p[2], 4)), i))
+    par_ = {}
+
+    def fnd(a):
+        while par_.setdefault(a, a) != a:
+            par_[a] = par_[par_[a]]; a = par_[a]
+        return a
+    for f in L.faces:
+        r = [rep[v[0]] for v in f['verts'][:f['nv']]]
+        for v in r[1:]:
+            par_[fnd(v)] = fnd(r[0])
+    comps = {}
+    for i, f in enumerate(L.faces):
+        comps.setdefault(fnd(rep[f['verts'][0][0]]), []).append(i)
+    return list(comps.values()), rep
+
+
+# -------------------------------------------------------------------- V1. remove the white engine-bay box (visual LODs only)
+# In-game: a closed white box around the engine under the open hood. It is a closed 12-triangle component (6 quads) of
+# the source model, material forester_paint (11 faces) + forester_interior (1 face, the rear one), measured box
+# x -0.706..0.617, y 0.612..1.422, z -3.152..-1.345 (extent 1.32 x 0.81 x 1.81), nothing else inside it. It is NOT a
+# firewall: a ray cast from the bay towards the cabin without the box hits interior-material dash/bulkhead faces at
+# z -0.9..-1.3 over the whole footprint (x -0.68..0.6, y 0.65..1.4), so the box carries no separating wall and all 12
+# faces go (no chassis-material face kept). Geometry / View / Fire / Memory LODs are not touched. The cabin-mirroring
+# step R2 reported "1 interior face kept" for exactly this box (its rear face); it now finds none.
+V1_BOX = ((-0.706, 0.617), (0.612, 1.422), (-3.152, -1.345))
+V1_TOL = 0.02
+
+
+def v1_box_faces(L):
+    comps, rep = v_components(L)
+    hits = []
+    for fl in comps:
+        if len(fl) != 12 or any(L.faces[i]['nv'] != 3 for i in fl):
+            continue
+        pts = [L.pts[v[0]] for i in fl for v in L.faces[i]['verts'][:3]]
+        if any(abs(min(p[k] for p in pts) - V1_BOX[k][0]) > V1_TOL or abs(max(p[k] for p in pts) - V1_BOX[k][1]) > V1_TOL
+               for k in range(3)):
+            continue
+        edges = Counter()
+        for i in fl:                                 # closed shell: every welded edge is shared by exactly two faces
+            r = [rep[v[0]] for v in L.faces[i]['verts'][:3]]
+            for a, b in ((r[0], r[1]), (r[1], r[2]), (r[2], r[0])):
+                edges[(min(a, b), max(a, b))] += 1
+        if set(edges.values()) != {2}:
+            continue
+        hits.append(fl)
+    return hits
+
+
+for _k in (0, 1):
+    _hit = v1_box_faces(lods[_k])
+    assert len(_hit) == 1, ('engine box not found exactly once in visual LOD', _k, len(_hit))
+    _gone = set(_hit[0])
+    log.append('V1 engine-bay box removed (LOD res %s): %d faces %s, materials %s'
+               % (lods[_k].res, len(_gone), sorted(_gone), dict(Counter(lods[_k].faces[i]['mat'].split('\\')[-1] for i in _gone))))
+    lods[_k] = mlod.subset_lod(lods[_k], [i for i in range(len(lods[_k].faces)) if i not in _gone])
 # -------------------------------------------------------------------- 10b. instrument-cluster dial faces: own texture + planar UVs
 # The four dial FACES (flat discs carrying the scale) get their own texture forester_gauges_co.paa (1024x1024 atlas, four
 # 512x512 cells) and planar UVs in set 0 (face records AND the set-0 '#UVSet#' tag). Material/rvmat stay unchanged, faces stay
