@@ -698,6 +698,11 @@ RENDERS = {
     'outside_rear_door_open': ((6.5, 3.2, 4.0), (0.8, 1.4, 0.8), 55.0, ('door_1_2',), 1.0),
     'outside_door_open_inner': ((4.4, 3.0, 2.6), (2.3, 1.5, -0.9), 55.0, ('door_1_1',), 1.3),
     'outside_rear_door_inner': ((4.4, 3.0, 4.6), (2.2, 1.5, 1.0), 55.0, ('door_1_2',), 1.3),
+    # door cards close up: camera outside next to the opened door, looking at its inner face (x>0 = left/driver side, x<0 = right)
+    'doorcard_1_1': ((3.4, 2.0, 3.4), (2.7, 1.35, -1.0), 48.0, ('door_1_1',), 2.0),
+    'doorcard_1_2': ((3.3, 1.8, 5.0), (2.7, 1.3, 2.0), 45.0, ('door_1_2',), 2.0),
+    'doorcard_2_1': ((-3.4, 2.0, 3.4), (-2.7, 1.35, -1.0), 48.0, ('door_2_1',), 2.0),
+    'doorcard_2_2': ((-3.3, 1.8, 5.0), (-2.7, 1.3, 2.0), 45.0, ('door_2_2',), 2.0),
     'outside_windscreen':    ((0.4, 3.4, -5.0), (0.2, 1.8, 0.0), 55.0, (), 1.0),
     'outside_hood_open':     ((2.5, 4.2, -7.5), (0.0, 1.4, -2.4), 50.0, ('hood',), 1.0),
     'outside_trunk_open':    ((1.5, 3.2, 8.5), (0.0, 1.7, 3.6), 50.0, ('trunk',), 1.0),
