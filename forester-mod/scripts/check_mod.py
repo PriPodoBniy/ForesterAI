@@ -74,6 +74,37 @@ for src, t in texts.items():
             else:
                 err('missing file %s (referenced in %s)' % (r, src))
 
+# ---- textures / materials referenced INSIDE every p3d of the mod (face 'tex' / 'mat' strings) ----------
+# rvmat must exist (error); paa must exist or have a same-named PNG in textures-src (warning, convert_textures.ps1 makes it);
+# procedural '#(' textures and vanilla 'dz\' paths are skipped.
+p3d_refs = set()
+n_p3d = 0
+veh_dir = os.path.join(PBO, 'vehicles')
+for fn in sorted(os.listdir(veh_dir)):
+    if not fn.lower().endswith('.p3d'):
+        continue
+    n_p3d += 1
+    for L in mlod.parse(os.path.join(veh_dir, fn)):
+        for f in L.faces:
+            for s in (f['tex'], f['mat']):
+                s = s.strip()
+                if s and not s.startswith('#(') and s.lower().startswith('sug_forester\\'):
+                    p3d_refs.add((fn, s))
+n_p3d_missing = 0
+for fn, s in sorted(p3d_refs):
+    rel = s.replace('\\', '/').split('/', 1)[1]
+    if os.path.exists(os.path.join(PBO, rel)):
+        continue
+    png = os.path.join(MOD, 'textures-src', os.path.splitext(os.path.basename(rel))[0] + '.png')
+    if rel.lower().endswith('.paa') and os.path.exists(png):
+        msg = '%s not in data/ yet, made from textures-src PNG by convert_textures.ps1 (referenced in vehicles/%s)' % (s, fn)
+        if msg not in warnings:
+            warn(msg)
+    else:
+        n_p3d_missing += 1
+        err('missing file %s (referenced in vehicles/%s)' % (s, fn))
+print('p3d texture/material refs: %d unique (%d p3d files), %d missing' % (len({s for _, s in p3d_refs}), n_p3d, n_p3d_missing))
+
 declared = set(re.findall(r'name="(SUGForester_\w+)"', cfg))
 for s in sorted(set(re.findall(r'"(SUGForester_\w+)"', cfg)) - declared):
     err('slot %s used but not declared in CfgSlots' % s)
