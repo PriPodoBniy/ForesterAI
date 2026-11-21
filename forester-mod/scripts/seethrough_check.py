@@ -572,7 +572,7 @@ def _proc_color(tex):
 def load_textures(tex_dir):
     texs = {}
     for name in ('forester_paint_co', 'forester_interior_co', 'forester_glass_ca', 'forester_chassis_co', 'forester_rim_co',
-                 'forester_tyre_co', 'forester_gauges_co'):
+                 'forester_rim_black_co', 'forester_tyre_co', 'forester_gauges_co'):
         p = os.path.join(tex_dir, name + '.png')
         if os.path.exists(p):
             texs[name] = Tex(*read_png(p))
@@ -705,6 +705,9 @@ RENDERS = {
     'outside_wheel_front':   ((4.2, 1.1, -3.4), (1.2, 0.8, -2.2), 40.0, (), 1.0),
     'outside_wheel_rear':    ((4.2, 1.1, 3.6), (1.2, 0.8, 2.3), 40.0, (), 1.0),
     'outside_low_side':      ((7.5, 0.7, 0.2), (0.0, 0.7, 0.2), 50.0, (), 1.0),
+    # straight from the front / back at wheel height: tyre outer faces vs the arch lips (wider track, after kit 4)
+    'outside_front_track':   ((0.0, 1.0, -11.0), (0.0, 0.9, 0.0), 30.0, (), 1.0),
+    'outside_rear_track':    ((0.0, 1.0, 11.5), (0.0, 0.9, 2.0), 30.0, (), 1.0),
 }
 
 

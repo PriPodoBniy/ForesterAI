@@ -359,6 +359,7 @@ STRTAB = {
 }
 ITEMS = {'SUG_Forester_Wheel': ('Forester Wheel', 'Колесо Forester', 'A wheel with tyre for the Subaru Forester.', 'Колесо с шиной для Subaru Forester.'),
          'SUG_Forester_Wheel_Ruined': ('Forester Wheel (ruined)', 'Колесо Forester (убито)', 'A ruined wheel.', 'Убитое колесо.'),
+         'SUG_Forester_Wheel_Black': ('Forester Wheel (black)', 'Колесо Forester (чёрное)', 'A wheel with tyre and a gloss-black alloy rim for the Subaru Forester.', 'Колесо с шиной и чёрным литым диском для Subaru Forester.'),
          'SUG_Forester_Door_1_1': ('Forester Driver Door', 'Левая передняя дверь Forester', 'Front left door of the Forester.', 'Левая передняя дверь Forester.'),
          'SUG_Forester_Door_2_1': ('Forester Co-Driver Door', 'Правая передняя дверь Forester', 'Front right door of the Forester.', 'Правая передняя дверь Forester.'),
          'SUG_Forester_Door_1_2': ('Forester Rear Left Door', 'Левая задняя дверь Forester', 'Rear left door of the Forester.', 'Левая задняя дверь Forester.'),
@@ -452,6 +453,11 @@ class CfgNonAIVehicles
 	class Proxyforester_wheel_destroyed: ProxyVehiclePart
 	{
 		model="\\SUG_Forester\\vehicles\\forester_wheel_destroyed.p3d";
+		inventorySlot[]={"SUGForester_Wheel_1_1","SUGForester_Wheel_1_2","SUGForester_Wheel_2_1","SUGForester_Wheel_2_2"};
+	};
+	class Proxyforester_wheel_black: ProxyVehiclePart
+	{
+		model="\\SUG_Forester\\vehicles\\forester_wheel_black.p3d";
 		inventorySlot[]={"SUGForester_Wheel_1_1","SUGForester_Wheel_1_2","SUGForester_Wheel_2_1","SUGForester_Wheel_2_2"};
 	};
 	class Proxyforester_door_1_1: ProxyVehiclePart
@@ -554,17 +560,29 @@ class CfgVehicles
 	};
 
 '''
+# black-rim wheel (owner request after kit 4): an EXTRA item, everything (physics, slots, damage) inherited from the
+# silver wheel; only the model differs (forester_wheel_black.p3d: same mesh, rim faces -> forester_rim_black material)
+BLACK_WHEEL = '''	class SUG_Forester_Wheel_Black: SUG_Forester_Wheel
+	{
+		scope=2;
+		displayName="$STR_SUG_Forester_Wheel_Black0";
+		descriptionShort="$STR_SUG_Forester_Wheel_Black1";
+		model="\\SUG_Forester\\vehicles\\forester_wheel_black.p3d";
+	};
+'''
 # the vanilla blocks refer to GlobalHealth/DamageZones etc. via 'class DamageSystem: DamageSystem' (inheritance from CarDoor)
 for cname in ['SUG_Forester_Wheel', 'SUG_Forester_Wheel_Ruined', 'SUG_Forester_Door_1_1', 'SUG_Forester_Door_2_1', 'SUG_Forester_Door_1_2',
               'SUG_Forester_Door_2_2', 'SUG_Forester_Hood', 'SUG_Forester_Trunk', 'SUG_Forester']:
     cfg += final[cname] + '\n'
+    if cname == 'SUG_Forester_Wheel_Ruined':
+        cfg += BLACK_WHEEL
 cfg += '};\n'
 # vehicle: parent classes referenced by the sedan block must be external-declared; sedan used 'Crew: Crew' etc. from CarScript
 cfg = cfg.replace('class SUG_Forester: CarScript\n\t{', 'class SUG_Forester: CarScript\n\t{', 1)
 NIVA = os.environ.get('NIVA_WHEELS') == '1'
 if NIVA:
     cfg = cfg.replace('SUGForester_Wheel_', 'NivaWheel_')
-    for pat in (r'^\tclass SUG_Forester_Wheel_Ruined\s*:', r'^\tclass SUG_Forester_Wheel\s*:', r'^\tclass Slot_NivaWheel_1_1\b', r'^\tclass Slot_NivaWheel_1_2\b', r'^\tclass Slot_NivaWheel_2_1\b', r'^\tclass Slot_NivaWheel_2_2\b'):
+    for pat in (r'^\tclass SUG_Forester_Wheel_Black\s*:', r'^\tclass SUG_Forester_Wheel_Ruined\s*:', r'^\tclass SUG_Forester_Wheel\s*:', r'^\tclass Slot_NivaWheel_1_1\b', r'^\tclass Slot_NivaWheel_1_2\b', r'^\tclass Slot_NivaWheel_2_1\b', r'^\tclass Slot_NivaWheel_2_2\b'):
         s, e = block(cfg, pat)
         cfg = cfg[:s] + cfg[e:]
 open(os.path.join(OUT, 'config.cpp'), 'w', encoding='utf-8').write(cfg)
@@ -625,6 +643,9 @@ for nm, co in [('forester_glass', None), ('forester_glass_damage', None), ('fore
           col=(W + 'forester_glass_ca.paa' if nm != 'forester_glass_destruct' else W + 'forester_glass_destruct_ca.paa'))
 rvmat('forester_tyre', W + 'forester_tyre_nohq.paa', W + 'forester_tyre_smdi.paa', spec=(0.1, 0.1, 0.1, 1), power=20)
 rvmat('forester_rim', W + 'forester_rim_nohq.paa', W + 'forester_rim_smdi.paa', spec=(0.6, 0.65, 0.7, 1), power=120)
+# gloss-black rim (SUG_Forester_Wheel_Black): own colour + smdi, shared normal map; specular well below the silver rim so
+# the black does not wash out to grey (the paint lesson: 0.55 / 240 looked white in game, 0.2 / 100 works)
+rvmat('forester_rim_black', W + 'forester_rim_nohq.paa', W + 'forester_rim_black_smdi.paa', spec=(0.3, 0.3, 0.32, 1), power=120)
 # lamp lens materials (visual fix V2): transparent like the window glass, solid colours, no UV dependence; table LAMPS at the top
 for _nm, _d in LAMPS.items():
     for _on in (False, True):
@@ -899,7 +920,7 @@ class CfgModels
 ''' % secs
 for key in ['door_1_1', 'door_2_1', 'door_1_2', 'door_2_2', 'hood', 'trunk']:
     mc += '\tclass forester_%s: Default\n\t{\n\t\tsections[]={"dmgZone_doors","dmgZone_window"};\n\t};\n' % key
-mc += '\tclass forester_wheel: Default\n\t{\n\t};\n\tclass forester_wheel_destroyed: Default\n\t{\n\t};\n};\n'
+mc += '\tclass forester_wheel: Default\n\t{\n\t};\n\tclass forester_wheel_destroyed: Default\n\t{\n\t};\n\tclass forester_wheel_black: Default\n\t{\n\t};\n};\n'
 if NIVA:
     mc = mc.replace('SUGForester_Wheel_', 'NivaWheel_')
 open(os.path.join(OUT, 'model.cfg'), 'w').write(mc)

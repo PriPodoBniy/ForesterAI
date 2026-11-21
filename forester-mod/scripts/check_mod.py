@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.join(HERE, 'mlod-tools'))
 import mlod  # noqa: E402
 
 PBO = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'PBO', 'SUG_Forester')
+MOD = os.path.normpath(os.path.join(HERE, '..'))        # forester-mod (textures-src lives here)
 VANILLA_STR = ('STR_CfgVehicleDmg_', 'STR_attachment_')
 # Object Builder resolution codes
 RES_GEOMETRY, RES_MEMORY, RES_VIEWGEO, RES_FIREGEO = 1e13, 1e15, 6e15, 7e15
@@ -65,7 +66,13 @@ for src, t in texts.items():
         nrefs += 1
         rel = r.replace('\\', '/').split('/', 1)[1]
         if not os.path.exists(os.path.join(PBO, rel)):
-            err('missing file %s (referenced in %s)' % (r, src))
+            # a new texture has only its texgen PNG in the repo: convert_textures.ps1 (step 1 of RUN_TEST / BUILD_PBO,
+            # Windows only) writes the PAA into data/ before the PBO is packed
+            png = os.path.join(MOD, 'textures-src', os.path.splitext(os.path.basename(rel))[0] + '.png')
+            if rel.lower().endswith('.paa') and os.path.exists(png):
+                warn('%s not in data/ yet, made from textures-src PNG by convert_textures.ps1 (referenced in %s)' % (r, src))
+            else:
+                err('missing file %s (referenced in %s)' % (r, src))
 
 declared = set(re.findall(r'name="(SUGForester_\w+)"', cfg))
 for s in sorted(set(re.findall(r'"(SUGForester_\w+)"', cfg)) - declared):

@@ -861,6 +861,24 @@ def wheel_gbuf(S, mat, N):
     return G
 
 
+def bake_wheels(S, save):
+    """tyre + rim maps (silver and the black rim variant) from forester_wheel.p3d."""
+    print('baking wheel ...')
+    Gt = wheel_gbuf(S, 'forester_tyre', 1024)
+    co, nohq, smdi = tyre_textures(Gt)
+    save('forester_tyre_co', co)
+    save('forester_tyre_nohq', nohq)
+    save('forester_tyre_smdi', downsample(smdi, 2))
+    Gr = wheel_gbuf(S, 'forester_rim', 512)
+    co, nohq, smdi = rim_textures(Gr)
+    save('forester_rim_co', co)
+    save('forester_rim_nohq', downsample(nohq, 4))
+    save('forester_rim_smdi', smdi)
+    co, _, smdi = rim_textures(Gr, 'black')           # black variant: same UVs, shares forester_rim_nohq
+    save('forester_rim_black_co', co)
+    save('forester_rim_black_smdi', smdi)
+
+
 def tyre_textures(G):
     N = G.N
     co = Img(N, N, 3, (30, 30, 31))
@@ -891,9 +909,21 @@ def tyre_textures(G):
     return co, nohq, smdi
 
 
-def rim_textures(G):
+# rim colour schemes: (outer face, deep barrel, centre cap, lug nuts, smdi spec face/deep, gloss face/deep)
+# 'silver' = the original alloy (byte-identical to the textures before the black variant); 'black' = gloss-black alloy
+# (owner request after kit 4: extra item SUG_Forester_Wheel_Black -> forester_rim_black_co / _smdi, nohq shared)
+RIM_SCHEMES = {
+    'silver': dict(face=(184, 188, 194), deep=(62, 64, 68), cap=(150, 153, 158), nut=(96, 98, 102), bg=(176, 180, 186),
+                   spec=(190.0, 120.0), gloss=(170.0, 90.0)),
+    'black':  dict(face=(24, 24, 26), deep=(10, 10, 11), cap=(38, 38, 41), nut=(150, 153, 158), bg=(22, 22, 24),
+                   spec=(150.0, 100.0), gloss=(200.0, 120.0)),
+}
+
+
+def rim_textures(G, scheme='silver'):
     N = G.N
-    co = Img(N, N, 3, (176, 180, 186))
+    sc = RIM_SCHEMES[scheme]
+    co = Img(N, N, 3, sc['bg'])
     smdi = Img(N, N, 3, (255, 190, 170))
     R, Gc, Bc = co.p
     xs = [G.x[i] for i in range(N * N) if G.mask[i] == 1]
@@ -906,13 +936,13 @@ def rim_textures(G):
         y, z = y / WHEEL_RK[0], z / WHEEL_RK[0]
         r = math.sqrt(y * y + z * z)
         depth = smooth(x0 + 0.04, x0 + 0.22, x)                # 0 at the outer face, 1 deep in the barrel
-        c = lerp3((184, 188, 194), (62, 64, 68), depth * 0.85)
-        s, g = 190.0 - 120.0 * depth, 170.0 - 90.0 * depth
+        c = lerp3(sc['face'], sc['deep'], depth * 0.85)
+        s, g = sc['spec'][0] - sc['spec'][1] * depth, sc['gloss'][0] - sc['gloss'][1] * depth
         if r < 0.065 and depth < 0.5:                           # centre cap
-            c = (150, 153, 158)
+            c = sc['cap']
         for ly, lz in lugs:                                     # lug nuts
             if (y - ly) ** 2 + (z - lz) ** 2 < 0.018 ** 2 and depth < 0.6:
-                c = (96, 98, 102); s, g = 120.0, 140.0
+                c = sc['nut']; s, g = 120.0, 140.0
         R[i], Gc[i], Bc[i] = c
         smdi.p[1][i] = s; smdi.p[2][i] = g
     nohq = flat(N, (128, 128, 255))
@@ -1791,6 +1821,7 @@ def main(argv=None):
     ap.add_argument('--paint-only', action='store_true', help='bake only the five paint maps (co, nohq, smdi, damage, destruct) + their thumbnails, exit')
     ap.add_argument('--smdi-only', action='store_true', help='bake only forester_paint_smdi.png (1024 bake, the fastest way to try a gloss preset), exit')
     ap.add_argument('--variants', action='store_true', help='also render a preview of every colour scheme')
+    ap.add_argument('--wheels-only', action='store_true', help='bake only the tyre and rim maps (silver + black rim variant), exit')
     ap.add_argument('--interior-only', action='store_true', help='bake only the four interior maps (co, nohq, smdi, as, door-card region included) + their thumbnails, exit')
     a = ap.parse_args(argv)
     global GLOSS
@@ -1806,7 +1837,7 @@ def main(argv=None):
         n = write_png(os.path.join(out, name + '.png'), img)
         print('  %-34s %4dx%-4d %7.1f KB' % (name + '.png', img.w, img.h, n / 1024.0))
 
-    if not (a.paint_only or a.smdi_only or a.interior_only):
+    if not (a.paint_only or a.smdi_only or a.interior_only or a.wheels_only):
         print('instrument dials ...')
         save('forester_gauges_co', gauges_atlas())
     if a.gauges_only:
@@ -1820,6 +1851,9 @@ def main(argv=None):
     if S is None:
         sys.exit('forester.p3d not found - the paint is baked from the model')
     print('  paint tris %d, panel-gap segments %d, glass-seal segments %d' % (len(S['paint']), len(S['gaps']), len(S['seals'])))
+    if a.wheels_only:
+        bake_wheels(S, save)
+        return
     if a.interior_only:
         bake_interior(S, save)
         if not a.no_previews:
@@ -1857,17 +1891,7 @@ def main(argv=None):
                 write_png(os.path.join(pv, name + '.png'), thumb(img, min(512, img.w)))
         return
     # ---- wheel
-    print('baking wheel ...')
-    Gt = wheel_gbuf(S, 'forester_tyre', 1024)
-    co, nohq, smdi = tyre_textures(Gt)
-    save('forester_tyre_co', co)
-    save('forester_tyre_nohq', nohq)
-    save('forester_tyre_smdi', downsample(smdi, 2))
-    Gr = wheel_gbuf(S, 'forester_rim', 512)
-    co, nohq, smdi = rim_textures(Gr)
-    save('forester_rim_co', co)
-    save('forester_rim_nohq', downsample(nohq, 4))
-    save('forester_rim_smdi', smdi)
+    bake_wheels(S, save)
     # ---- chassis (= exhaust system), 1024
     print('baking chassis (exhaust) ...')
     Gc_ = bake(S['chassis'], 1024, stats=st)

@@ -7,6 +7,7 @@ class SUGTestRunner
 	CarScript m_Car;
 	CarScript m_Niva;
 	CarScript m_Bare;
+	CarScript m_Black;	// SUG_Forester on the black-rim wheels (SUG_Forester_Wheel_Black), for a side-by-side look
 	CarScript m_NivaFull;
 	CarScript m_Sedan;	// vanilla CivilianSedan, reference for the forward-direction check
 	CarScript m_Rhd;	// SUG_Forester_RHD (right-hand-drive add-on), only when @SUG_Forester_RHD is loaded
@@ -26,6 +27,14 @@ class SUGTestRunner
 		Class.CastTo(m_Sedan, GetGame().CreateObjectEx("CivilianSedan", cp + "-25 0 0", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS));
 		if (m_Sedan)
 			m_Sedan.OnDebugSpawn();
+		// [S] black-rim wheel variant: four SUG_Forester_Wheel_Black first (they take the four wheel slots), then the body parts
+		if (Class.CastTo(m_Black, GetGame().CreateObjectEx("SUG_Forester", cp + "-25 0 25", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS)))
+		{
+			array<string> blackParts = {"SUG_Forester_Wheel_Black", "SUG_Forester_Wheel_Black", "SUG_Forester_Wheel_Black", "SUG_Forester_Wheel_Black",
+				"SUG_Forester_Door_1_1", "SUG_Forester_Door_2_1", "SUG_Forester_Door_1_2", "SUG_Forester_Door_2_2", "SUG_Forester_Hood", "SUG_Forester_Trunk"};
+			foreach (string bp: blackParts)
+				m_Black.GetInventory().CreateInInventory(bp);
+		}
 		if (GetGame().ConfigIsExisting("CfgVehicles SUG_Forester_RHD"))
 		{
 			Class.CastTo(m_Rhd, GetGame().CreateObjectEx("SUG_Forester_RHD", cp + "0 0 -25", ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS));
@@ -89,6 +98,7 @@ class SUGTestRunner
 		Print("SUGTEST: pos " + car.GetPosition() + " ori " + car.GetOrientation());
 		ReportChecks();
 		ReportRHD();
+		ReportBlackWheels();
 		SetVelocity(m_Car, "0 6 0");
 		SetVelocity(m_Bare, "0 6 0");
 		SetVelocity(m_Niva, "0 6 0");
@@ -114,6 +124,28 @@ class SUGTestRunner
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SteerProbeKick, 2600, false);	// steering source probe (points audit section 6)
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SteerProbeRead, 3400, false);
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Finish, 5000, false);
+	}
+
+	// Black-rim wheels: config model + what actually sits on the car (expect 4 x SUG_Forester_Wheel_Black among the attachments)
+	void ReportBlackWheels()
+	{
+		string mdl;
+		GetGame().ConfigGetText("CfgVehicles SUG_Forester_Wheel_Black model", mdl);
+		Print("SUGTEST: blackwheel cfg model " + mdl + " exists " + GetGame().ConfigIsExisting("CfgVehicles SUG_Forester_Wheel_Black"));
+		if (!m_Black)
+		{
+			Print("SUGTEST: blackwheel FAILED to create the car");
+			return;
+		}
+		int nb = 0;
+		int na = m_Black.GetInventory().AttachmentCount();
+		for (int i = 0; i < na; i++)
+		{
+			EntityAI att = m_Black.GetInventory().GetAttachmentFromIndex(i);
+			if (att && att.GetType() == "SUG_Forester_Wheel_Black")
+				nb++;
+		}
+		Print("SUGTEST: blackwheel attached " + nb + " of 4 (attachments total " + na + ") car pos " + m_Black.GetPosition());
 	}
 
 	// ---- 0.3 checks (one run answers the open questions; see docs/WORKSTREAMS.md) ----------------------------

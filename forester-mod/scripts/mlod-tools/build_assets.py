@@ -3,7 +3,7 @@
 Run with Blender's python:  python build_assets.py <fbx_data.json> <out_dir>
  - input  : D:\\ForesterAI\\forester-source\\ForesterNoWhellBackUp.p3d  (never modified)
  - output : forester.p3d, forester_door_{1_1,2_1,1_2,2_2}.p3d, forester_hood.p3d, forester_trunk.p3d,
-            forester_wheel.p3d, forester_wheel_destroyed.p3d
+            forester_wheel.p3d, forester_wheel_destroyed.p3d, forester_wheel_black.p3d (black rim variant)
 fbx_data.json is produced by fbx_dump.py (Blender, headless) from the two FBX files.
 """
 import sys, os, json, math, struct, copy
@@ -46,7 +46,16 @@ DOOR_CON_OUT = 0.50 / SCALE
 WHEEL_W = 0.404
 WHEEL_MASS = 20.0          # kg in the wheel item's Geometry LOD (both reference mods use 20)
 WHEEL_CY = -1.103          # wheel centre height in model space (before lift)
-WHEEL_X = 1.228
+WHEEL_X_SRC = 1.228      # where the FBX wheel sits in the source scene (x of its centre); the mesh is placed from here
+# Wider track (owner, after kit 4: "wheels closer to the arches, outward, but not sticking out"). Measured on the built
+# model (scaled): tyre outer face |x| 0.799, arch lip outer skin above the wheel 0.857-0.871 (+x side; the -x side is 1.4 cm
+# wider because the body's symmetry plane is x = -0.0071): the tyre sat 6-8 cm inside the lip. +0.068 pre-scale = +3.8 cm
+# per side -> tyre outer face 0.837, still 2.0 cm inside the tightest lip point (rear, +x) and 3.3 cm at the front; track
+# 1.372 -> 1.448 m (real SF5: 1.465 front / 1.445 rear). The hub kit (disc, caliper, knuckle, strut) follows the wheel
+# centre. Rollback: SUG_OLD_TRACK=1 (byte-identical to the build before this change).
+OLD_TRACK = os.environ.get('SUG_OLD_TRACK') == '1'
+WHEEL_X_OUT = 0.0 if OLD_TRACK else 0.068
+WHEEL_X = WHEEL_X_SRC + WHEEL_X_OUT
 WHEEL_Z_F, WHEEL_Z_R = 0.10, 4.62
 DY = -(WHEEL_CY - WHEEL_R)  # lift: wheel bottom on y = 0
 DZ = -(WHEEL_Z_F + WHEEL_Z_R) / 2.0
@@ -543,7 +552,7 @@ for L in (R0, R1):
 # Points are never shared between the three groups (a shared point would be dragged by two bones).
 # Rollback: SUG_OLD_HUBS=1 builds the pre-step-1 wheel (disc/caliper/hub in the wheel) and adds nothing to the body.
 OLD_HUBS = os.environ.get('SUG_OLD_HUBS') == '1'
-WHEEL_SRC_C = (WHEEL_X, WHEEL_CY, 4.6125)     # where the FBX wheel sits in the source scene (was cx, cy, cz of section 11)
+WHEEL_SRC_C = (WHEEL_X_SRC, WHEEL_CY, 4.6125)     # where the FBX wheel sits in the source scene (was cx, cy, cz of section 11)
 WHEEL_PART_FACES = {'tyre': 1856, 'rim': 2222, 'nuts': 300, 'disc': 508, 'caliper': 1530, 'hub': 64}   # measured, asserted
 STRUT_TRAVEL = {'1': (0.115, 0.108), '2': (0.206, 0.138)}   # (travelMaxUp, travelMaxDown) of config.cpp / SCALE (pre-scale units)
 STRUT_TOP_GAP = 0.06        # top mount centre this far below the wheel-arch lip top (measured from the body per axle)
@@ -1823,10 +1832,18 @@ mlod.write(lods, os.path.join(OUT, 'forester_rhd.p3d' if RHD else 'forester.p3d'
 # -------------------------------------------------------------------- 11. wheel items
 # (the visual mesh comes from wheel_mesh() in block 8a; without SUG_OLD_HUBS=1 the brake/hub parts are left out, they are
 # in the body now, block 8b)
-def build_wheel(name, squash=1.0):
+def build_wheel(name, squash=1.0, rim=None):
     L = wheel_mesh(squash)
     if not OLD_HUBS:
         L = mlod.subset_lod(L, WHEEL_KEEP)
+    if rim:          # colour variant: same mesh and UVs, the rim faces (rim + nuts) get their own texture / material
+        n_rim = 0
+        for f in L.faces:
+            if f['tex'] == P + 'forester_rim_co.paa':
+                f['tex'], f['mat'] = P + rim + '_co.paa', P + rim + '.rvmat'
+                n_rim += 1
+        assert n_rim > 0, name
+        log.append('%s: %d rim faces -> %s' % (name, n_rim, rim))
     out = [L]
     # LOD set as in working community wheel proxies (Land Rover / TrailTester mods: Geometry with #Mass# 20,
     # Memory with wheel/ce_center/ce_radius, View Geometry, Fire Geometry)
@@ -1847,11 +1864,13 @@ def build_wheel(name, squash=1.0):
 
 build_wheel('forester_wheel.p3d')
 build_wheel('forester_wheel_destroyed.p3d', squash=0.78)
+# owner request after kit 4: black wheels as an EXTRA item (SUG_Forester_Wheel_Black), the silver wheel stays the default
+build_wheel('forester_wheel_black.p3d', rim='forester_rim_black')
 
 # ==================================================================== 12. REAL SIZE: one uniform scale of every written model
 # (scale workstream, step 3; constants SCALE / TYRE_R_REAL / DOOR_* at the top). Every point of every LOD is multiplied by
 # SCALE about the model's own origin: the body about (0, 0, 0) = ground under the wheelbase midpoint, symmetric to the
-# WHEELS (x = +-1.228), so the paint symmetry plane x = -0.0127 becomes -0.0071 (the RHD mirror plane follows, rhd_check
+# WHEELS (x = +-WHEEL_X, 1.296 since the wider track), so the paint symmetry plane x = -0.0127 becomes -0.0071 (the RHD mirror plane follows, rhd_check
 # recovers it from the data); items (doors, hood, trunk, wheels) about their own origin, which is where their proxies sit.
 # Normals are unchanged (uniform scale), #Mass# is kg per point (unchanged; the centre of mass scales with the points).
 # Three things keep ABSOLUTE sizes (their scaled length would mean something else):
@@ -1882,7 +1901,7 @@ def scale_model(path):
 
 if not NO_SCALE:
     for _fn in ['forester_rhd.p3d' if RHD else 'forester.p3d'] + ['forester_%s.p3d' % k for k in SLOT] + \
-            ['forester_wheel.p3d', 'forester_wheel_destroyed.p3d']:
+            ['forester_wheel.p3d', 'forester_wheel_destroyed.p3d', 'forester_wheel_black.p3d']:
         scale_model(os.path.join(OUT, _fn))
     log.append('REAL SIZE: all models scaled by %.6f (tyre %.4f -> %.4f m, wheelbase %.3f -> %.4f m, wheel centre y %.4f m)'
                % (SCALE, WHEEL_R, WHEEL_R * SCALE, WHEEL_Z_R - WHEEL_Z_F, (WHEEL_Z_R - WHEEL_Z_F) * SCALE, WHEEL_R * SCALE))

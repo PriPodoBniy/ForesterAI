@@ -123,6 +123,11 @@ class CfgNonAIVehicles
 		model="\SUG_Forester\vehicles\forester_wheel_destroyed.p3d";
 		inventorySlot[]={"SUGForester_Wheel_1_1","SUGForester_Wheel_1_2","SUGForester_Wheel_2_1","SUGForester_Wheel_2_2"};
 	};
+	class Proxyforester_wheel_black: ProxyVehiclePart
+	{
+		model="\SUG_Forester\vehicles\forester_wheel_black.p3d";
+		inventorySlot[]={"SUGForester_Wheel_1_1","SUGForester_Wheel_1_2","SUGForester_Wheel_2_1","SUGForester_Wheel_2_2"};
+	};
 	class Proxyforester_door_1_1: ProxyVehiclePart
 	{
 		model="\SUG_Forester\vehicles\forester_door_1_1.p3d";
@@ -262,6 +267,13 @@ class CfgVehicles
 		tyreRoughness=0.2;
 		tyreLongitudinalFriction=0.34999999;
 		tyreLateralFriction=4.9499998;
+	};
+	class SUG_Forester_Wheel_Black: SUG_Forester_Wheel
+	{
+		scope=2;
+		displayName="$STR_SUG_Forester_Wheel_Black0";
+		descriptionShort="$STR_SUG_Forester_Wheel_Black1";
+		model="\SUG_Forester\vehicles\forester_wheel_black.p3d";
 	};
 	class SUG_Forester_Door_1_1: CarDoor
 	{
