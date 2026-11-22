@@ -511,16 +511,204 @@ COWL_Z = -1.39                # the cowl panel exists from z ~ -1.42 back: strip
 TRUNK_WALL = ((1.775, 3.712), (1.115, 3.780))   # (y, z) top (rear edge of the loading lip) and bottom of the rear-panel wall
 TRUNK_GUTTER_Z = 3.905                           # gutter floor y = bottom y, from the wall to under the bumper top
 TRUNK_HALF_W = 1.08
+# Tailgate opening, new layout (branch forester/trunkfix-2, docs/reports/trunkfix.md; SUG_OLD_TRUNKWALL=1 = the wall above).
+# The source trunk floor (y 1.423) ends at z 3.51 with a ramp up to the tailgate glass line (y ~1.785): with the tailgate
+# open it is a lip ~20 cm (real) above the floor, and the TRUNK_WALL plate from its top down to the bumper made a slab in
+# the opening (36 cm real above the sill) whose top strip also stuck out through the CLOSED tailgate by up to 56 mm real
+# (the tailgate is curved in plan, the plate is flat).
+# Now: the ramp faces are laid flat into a floor extension (same faces, UVs, selections; their glass-line points are
+# replaced by new points) up to just inside the closed tailgate, and a sill trim goes from that edge down to the bumper
+# top, tucked under its front edge. Everything per column from the body paint: the sill front edge E(x) = the frontmost
+# paint point with y in SILL_Y, z in SILL_Z (= the tailgate bottom edge, y 1.139, z 3.876 at the centre .. 3.752 at |x| 1.05).
+TRUNK_FLOOR_Y = 1.423         # source floor height at its rear edge
+TRUNK_FLOOR_Z = 3.51          # source floor rear edge = foot of the ramp (z)
+TRUNK_RAMP_TOP_Y = (1.77, 1.80)
+TRUNK_FLOOR_BACK = 0.075      # floor extension edge this far in front of E (closed tailgate skin at y 1.423: E - 0.02 .. 0.04)
+TRUNK_LIP_MID = 0.035         # sill trim reaches the sill height this far in front of E (tailgate bottom edge = E)
+TRUNK_LIP_TUCK = (0.035, 0.03)  # ... and ends this far behind E (z) and below it (y): under the bumper top paint
+TRUNK_LIP_HALF_W = 1.08       # sill trim half width about the paint symmetry plane (the opening is +-1.08 at the sill);
+                              # E is sampled at |x| <= SILL_X_MAX
+TRUNK_COL_MERGE = 0.005       # sill trim columns closer than this are merged (an edge point + its partner's mirror image)
+TRUNK_CHEEK_ROWS = (1.423, 1.50, 1.58, 1.62)   # corner cheek rows (y); then a triangle to the glass-line corner
+TRUNK_CHEEK_IN = (0.012, 0.015)   # cheek rear edge: this far inboard (x) of the jamb apex / forward (z) of the jamb corner
+JAMB_X = (1.05, 1.30)             # jamb search box (|x|, z) in the horizontal section; apex: z > JAMB_APEX_Z
+JAMB_Z = (3.5, 3.8)
+JAMB_APEX_Z = 3.58
+SILL_X_MAX = 1.05
+SILL_Y = (1.0, 1.25)
+SILL_Z = (3.55, 4.0)
 LAMP_PLATE_MARGIN = 0.03
 APILLAR_ZONE = ((1.15, 1.75), (1.00, 2.05))     # (|x| >, y >) boxes, z -1.40..-0.20: interior faces checked for inverted
 APILLAR_Z = (-1.40, -0.20)                       # winding (clear of the steering wheel y <= 2.014, x <= 1.123 and the dials)
 HEADER_ZONE = (2.40, -0.65, -0.30)               # y >, z from, to: headliner front lip (seen from above through the windscreen)
 
 
-def body_closing(L, mats, bowl_tex, log):
+def _sill_edge(ptris, x):
+    """Rear sill front edge E at column x (|x| clamped to SILL_X_MAX): (y, z) of the frontmost body paint point in the
+    SILL_Y x SILL_Z box of the section x = const. This is where the closed tailgate's bottom edge meets the bumper top."""
+    xc = max(-SILL_X_MAX, min(SILL_X_MAX, x))
+    segs = _plane_segments(ptris, 0, xc)
+    cand = [p for s in segs for p in s if SILL_Y[0] < p[0] < SILL_Y[1] and SILL_Z[0] < p[1] < SILL_Z[1]]
+    assert cand, 'no rear sill paint at x %.3f' % xc
+    return min(cand, key=lambda p: (round(p[1], 6), -p[0]))
+
+
+def _sill_edge_sym(ptris, x, rc):
+    """E at column x made symmetric about the paint symmetry plane x = rc: the frontmost of E(x) and E(2 rc - x). The
+    body paint is the same in the LHD and RHD builds but the RHD cabin (and with it the source floor ramp) is mirrored
+    across rc, so everything built from the ramp must be mirror-consistent for rhd_check.py."""
+    return min(_sill_edge(ptris, x), _sill_edge(ptris, 2.0 * rc - x), key=lambda e: (e[1], -e[0]))
+
+
+def _jamb(ptris, y, side):
+    """Tailgate jamb on one side at height y, from the horizontal section y = const of the body paint (side * x in JAMB_X,
+    z in JAMB_Z): (apex x = the most inboard point with z > JAMB_APEX_Z, i.e. the inner edge of the opening; corner z = the
+    rearmost point, where the jamb meets the closed tailgate)."""
+    segs = _plane_segments(ptris, 1, y)
+    cand = [p for s in segs for p in s if JAMB_X[0] < side * p[0] < JAMB_X[1] and JAMB_Z[0] < p[1] < JAMB_Z[1]]
+    apex = [p for p in cand if p[1] > JAMB_APEX_Z]
+    assert apex, 'no tailgate jamb paint at y %.3f side %+d' % (y, side)
+    return min(apex, key=lambda p: (round(side * p[0], 6), p[1]))[0], max(round(p[1], 6) for p in cand)
+
+
+def _trunk_ramp_faces(L, itex):
+    """Source trunk floor ramp: interior faces whose points all lie on the floor rear edge (y TRUNK_FLOOR_Y, z TRUNK_FLOOR_Z) or
+    on the glass line (y in TRUNK_RAMP_TOP_Y, z > 3.55), with points on both."""
+    out = []
+    for fi, f in enumerate(L.faces):
+        if f['tex'] != itex or f['nv'] < 3:
+            continue
+        ps = [L.pts[v[0]][:3] for v in f['verts'][:f['nv']]]
+        low = [abs(p[1] - TRUNK_FLOOR_Y) < 0.002 and abs(p[2] - TRUNK_FLOOR_Z) < 0.002 for p in ps]
+        top = [TRUNK_RAMP_TOP_Y[0] < p[1] < TRUNK_RAMP_TOP_Y[1] and p[2] > 3.55 for p in ps]
+        if all(a or b for a, b in zip(low, top)) and any(low) and any(top):
+            out.append(fi)
+    return out
+
+
+def trunk_floor_and_sill(L, ptris, itex, imat, rc, log):
+    """Tailgate opening, new layout (see TRUNK_FLOOR_BACK): ramp laid flat into a floor extension + double-sided sill trim
+    from its edge down under the bumper top. rc = paint symmetry plane (RHD mirror plane, build_assets RHD_C).
+    RHD: the ramp faces arrive mirrored across rc; the moved ramp points mirror with them (E is symmetric) and the new
+    faces (sill trim, cheeks) come out the same in both builds (symmetric columns / corners), as rhd_check.py expects.
+    Returns the new / changed faces."""
+    ramp = _trunk_ramp_faces(L, itex)
+    assert len(ramp) == 10, 'trunk floor ramp: expected 10 faces, found %d' % len(ramp)
+    # 1. floor extension: every glass-line point of the ramp -> a new point at floor height, E - TRUNK_FLOOR_BACK
+    seltags = [t for t in L.tags if mlod.is_selection(t[1]) or t[1] in ('#Selected#', '#Lock#')]
+    moved = {}
+    for fi in ramp:
+        f = L.faces[fi]
+        for v in f['verts'][:f['nv']]:
+            p = L.pts[v[0]]
+            if v[0] in moved or not (TRUNK_RAMP_TOP_Y[0] < p[1] < TRUNK_RAMP_TOP_Y[1]):
+                continue
+            ey, ez = _sill_edge_sym(ptris, p[0], rc)
+            npts = len(L.pts)
+            ni = mlod.add_point(L, p[0], TRUNK_FLOOR_Y, ez - TRUNK_FLOOR_BACK, p[3])
+            for t in seltags:                      # same point selections as the original (it stays for the side trims)
+                t[2][ni] = t[2][v[0]]
+            assert ni == npts
+            moved[v[0]] = ni
+    for fi in ramp:
+        f = L.faces[fi]
+        for v in f['verts'][:f['nv']]:
+            if v[0] in moved:
+                v[0] = moved[v[0]]
+        ps = [L.pts[v[0]][:3] for v in f['verts'][:f['nv']]]
+        c = _cross(_sub(ps[1], ps[0]), _sub(ps[2], ps[0]))
+        assert _dot(c, c) > 1e-12 and c[1] < 0, 'floor extension face %d not visible from above' % fi
+        n = _norm(c)                               # flat face now: one fresh normal (stored normal = cross direction)
+        ni = len(L.normals)
+        L.normals.append([n[0], n[1], n[2]])
+        for v in f['verts'][:f['nv']]:
+            v[1] = ni
+    edge = sorted((L.pts[i][0], L.pts[i][2]) for i in moved.values())     # floor extension rear edge (x, z)
+    w = TRUNK_LIP_HALF_W
+    # 2. sill trim columns, symmetric about rc (the same in LHD and RHD): the edge points inside rc +- w and their mirror
+    # images (a point and the mirror image of its partner closer than TRUNK_COL_MERGE -> one column at their mean),
+    # plus rc +- w. Top of each column = E_sym - TRUNK_FLOOR_BACK, i.e. exactly the floor extension edge at the edge points.
+    assert edge[0][0] < rc - w and edge[-1][0] > rc + w, 'floor extension edge narrower than the sill trim'
+    xs = sorted([e[0] for e in edge if abs(e[0] - rc) < w] + [2.0 * rc - e[0] for e in edge if abs(e[0] - rc) < w])
+    cx = []
+    for x in xs:
+        if cx and x - cx[-1][-1] < TRUNK_COL_MERGE:
+            cx[-1].append(x)
+        else:
+            cx.append([x])
+    cols = [rc - w] + [sum(g) / len(g) for g in cx] + [rc + w]
+    prof = []
+    for x in cols:
+        ey, ez = _sill_edge_sym(ptris, x, rc)
+        prof.append(((x, TRUNK_FLOOR_Y, ez - TRUNK_FLOOR_BACK), (x, ey, ez - TRUNK_LIP_MID),
+                     (x, ey - TRUNK_LIP_TUCK[1], ez + TRUNK_LIP_TUCK[0])))
+    B = Builder(L, itex, imat)
+
+    def quad2(q, vis, uvs):
+        # double-sided parts are built as two triangles with the same diagonal on both sides: a non-planar quad and its
+        # reversed twin would be split along different diagonals and the back side would peek through (see-through check)
+        for t in ((0, 1, 2), (0, 2, 3)):
+            B.face([q[i] for i in t], vis, [uvs[i] for i in t])
+    # 3. corner cheeks: the ramp also closed the trunk corners between the side trims and the tailgate (else the tail lamp
+    # housings show from the cabin, and the inner side of the tailgate jamb, whose paint UV is the lamp image). Per side,
+    # at each height y of TRUNK_CHEEK_ROWS: front point = on the side trim's rear edge (the line from the ramp's floor
+    # corner, y TRUNK_FLOOR_Y z TRUNK_FLOOR_Z, to its original glass-line corner point; both corners symmetrised about
+    # rc, see below); rear point = the jamb from the
+    # horizontal paint section at y (_jamb): x = the apex (inner edge of the opening) moved TRUNK_CHEEK_IN[0] inboard,
+    # z = the corner (rearmost point, where the jamb meets the closed tailgate) moved TRUNK_CHEEK_IN[1] forward. Quads
+    # between consecutive rows (as triangle pairs) + a triangle from the top row to the glass-line corner, double-sided (seen along +-x),
+    # liner UV in the (z, y) plane; plus one floor filler triangle (seen from above) between the floor corner, the moved
+    # floor-extension corner and the bottom row's rear point.
+    low = sorted({tuple(L.pts[v[0]][:3]) for fi in ramp for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]
+                  if abs(L.pts[v[0]][1] - TRUNK_FLOOR_Y) < 0.002 and abs(L.pts[v[0]][2] - TRUNK_FLOOR_Z) < 0.002})
+    top = sorted(moved, key=lambda i: L.pts[i][0])     # original glass-line points (still used by the side trims)
+    top = [tuple(L.pts[top[0]][:3]), tuple(L.pts[top[-1]][:3])]
+    mx = lambda p: (2.0 * rc - p[0], p[1], p[2])     # noqa: E731
+    avg = lambda p, q: tuple((p[k] + q[k]) / 2.0 for k in range(3))     # noqa: E731
+    # corners made symmetric (mean of a corner and the mirror image of the other one; the source ramp is symmetric about
+    # rc to ~0.01 mm): the cheeks then come out the same whether the ramp is the LHD one or the RHD mirror image
+    corners = ((avg(low[0], mx(low[-1])), avg(top[0], mx(top[-1]))), (avg(low[-1], mx(low[0])), avg(top[-1], mx(top[0]))))
+    for fc, tp in corners:
+        side = 1.0 if fc[0] > rc else -1.0
+        rows = []
+        for y in TRUNK_CHEEK_ROWS:
+            f = (y - fc[1]) / (tp[1] - fc[1])
+            front = tuple(fc[k] + (tp[k] - fc[k]) * f for k in range(3))
+            ax, cz = _jamb(ptris, y, side)
+            rows.append((front, (ax - side * TRUNK_CHEEK_IN[0], y, cz - TRUNK_CHEEK_IN[1])))
+        uv = lambda p: _planar_uv('liner', p[2], p[1], 3.45, 3.75, TRUNK_RAMP_TOP_Y[1], TRUNK_FLOOR_Y)   # noqa: E731
+        for (a0, a1), (b0, b1) in zip(rows, rows[1:]):
+            q = [a0, a1, b1, b0]
+            for vis in ((-side, 0.0, 0.0), (side, 0.0, 0.0)):
+                quad2(q, vis, [uv(p) for p in q])
+        q = [rows[-1][0], rows[-1][1], tp]
+        for vis in ((-side, 0.0, 0.0), (side, 0.0, 0.0)):
+            B.face(q, vis, [uv(p) for p in q])
+        fl = [fc, (tp[0], TRUNK_FLOOR_Y, _sill_edge_sym(ptris, tp[0], rc)[1] - TRUNK_FLOOR_BACK), rows[0][1]]
+        B.face(fl, (0.0, 1.0, 0.0), [_planar_uv('liner', p[0], p[2], -1.2, 1.2, 3.45, 3.75) for p in fl])
+        log.append('I2 tailgate corner cheek %s (LOD res %s): rear edge %s' % ('left' if side > 0 else 'right', L.res,
+                   ' '.join('(%.3f %.3f %.3f)' % r[1] for r in rows)))
+    for a, b in zip(prof, prof[1:]):
+        for k in (0, 1):
+            q = [a[k], b[k], b[k + 1], a[k + 1]]
+            c = _cross(_sub(q[2], q[0]), _sub(q[3], q[1]))
+            rear = _norm(c if c[2] + c[1] > 0 else _mul(c, -1.0))   # the side seen from behind (tailgate open)
+            for vis, tl in ((rear, 'plastic'), (_mul(rear, -1.0), 'liner')):
+                quad2(q, vis, [_planar_uv(tl, p[0], p[1], rc - w, rc + w, TRUNK_FLOOR_Y, prof[0][2][1]) for p in q])
+    log.append('I2 tailgate opening (LOD res %s): floor ramp %d faces laid flat at y %.3f (%d new points, edge z %.3f..%.3f), '
+               'corner cheeks + sill trim %d columns x %.4f +-%.2f, E z %.3f..%.3f y %.3f..%.3f, %d faces'
+               % (L.res, len(ramp), TRUNK_FLOOR_Y, len(moved), min(e[1] for e in edge), max(e[1] for e in edge),
+                  len(prof), rc, w, min(p[1][2] for p in prof) + TRUNK_LIP_MID, max(p[1][2] for p in prof) + TRUNK_LIP_MID,
+                  min(p[1][1] for p in prof), max(p[1][1] for p in prof), len(B.faces)))
+    return ramp + list(B.faces)
+
+
+def body_closing(L, mats, bowl_tex, log, old_trunkwall=False):
     """I2 panels on a final body visual LOD (pre-scale, final frame). mats: dict(Paint, Interior, ...) -> (tex, mat).
     Returns {name: faces}. Everything is computed from paint / lamp / bowl geometry and fixed positions, which the RHD
-    build does not change; the only interior-dependent step (A-pillar trims) is mirror-invariant."""
+    build does not change; the interior-dependent steps are mirror-invariant: the A-pillar trims, and the tailgate opening
+    (it reads the source floor ramp, which the RHD build has mirrored, and is built symmetric about the paint plane).
+    old_trunkwall (SUG_OLD_TRUNKWALL=1): the tailgate opening wall + gutter of forester/interior (byte-identical)."""
     out = {}
     paint_f = [fi for fi, f in enumerate(L.faces) if f['tex'] == mats['Paint'][0]]
     ptris = face_tris(L, paint_f)
@@ -575,19 +763,25 @@ def body_closing(L, mats, bowl_tex, log):
     log.append('I2 firewall (LOD res %s): z %.3f, %d rays (%d through gaps), x %.3f..%.3f, y %.3f..%.3f, cowl strip %d '
                'columns, %d faces' % (L.res, FIREWALL_Z, FIREWALL_RAYS, miss, min(xs), max(xs), min(ys), max(ys),
                                       len(strip), len(B.faces)))
-    # ---- tailgate opening: rear-panel wall from the loading lip down + gutter floor under the bumper top (double-sided)
-    B2 = Builder(L, itex, imat)
-    (yt, zt), (yb, zb) = TRUNK_WALL
-    w = TRUNK_HALF_W
-    for vis in ((0.0, 0.3, 1.0), (0.0, -0.3, -1.0)):
-        q = [(-w, yt, zt), (w, yt, zt), (w, yb, zb), (-w, yb, zb)]
-        tl = 'plastic' if vis[2] > 0 else 'liner'  # the side seen from behind (tailgate open) = rear sill trim
-        B2.face(q, vis, [_planar_uv(tl, p[0], p[1], -w, w, yt, yb) for p in q])
-    for vis in ((0.0, 1.0, 0.0), (0.0, -1.0, 0.0)):
-        q = [(-w, yb, zb), (w, yb, zb), (w, yb, TRUNK_GUTTER_Z), (-w, yb, TRUNK_GUTTER_Z)]
-        B2.face(q, vis, [_planar_uv('liner', p[0], p[2], -w, w, zb, TRUNK_GUTTER_Z) for p in q])
-    out['trunk_wall'] = list(B2.faces)
-    log.append('I2 tailgate opening wall + gutter (LOD res %s): %d faces' % (L.res, len(B2.faces)))
+    if old_trunkwall:
+        # ---- tailgate opening: rear-panel wall from the loading lip down + gutter floor under the bumper top (double-sided)
+        B2 = Builder(L, itex, imat)
+        (yt, zt), (yb, zb) = TRUNK_WALL
+        w = TRUNK_HALF_W
+        for vis in ((0.0, 0.3, 1.0), (0.0, -0.3, -1.0)):
+            q = [(-w, yt, zt), (w, yt, zt), (w, yb, zb), (-w, yb, zb)]
+            tl = 'plastic' if vis[2] > 0 else 'liner'  # the side seen from behind (tailgate open) = rear sill trim
+            B2.face(q, vis, [_planar_uv(tl, p[0], p[1], -w, w, yt, yb) for p in q])
+        for vis in ((0.0, 1.0, 0.0), (0.0, -1.0, 0.0)):
+            q = [(-w, yb, zb), (w, yb, zb), (w, yb, TRUNK_GUTTER_Z), (-w, yb, TRUNK_GUTTER_Z)]
+            B2.face(q, vis, [_planar_uv('liner', p[0], p[2], -w, w, zb, TRUNK_GUTTER_Z) for p in q])
+        out['trunk_wall'] = list(B2.faces)
+        log.append('I2 tailgate opening wall + gutter (LOD res %s): %d faces' % (L.res, len(B2.faces)))
+    else:
+        # ---- tailgate opening: floor ramp laid flat up to the closed tailgate + sill trim down under the bumper top
+        px = [L.pts[v[0]][0] for fi in paint_f for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+        rc = round((min(px) + max(px)) / 2.0, 4)     # paint symmetry plane = build_assets RHD_C (RHD mirror plane)
+        out['trunk_sill'] = trunk_floor_and_sill(L, ptris, itex, imat, rc, log)
     # ---- headlights: the V2 reflector bowls become double-sided, plus a dark backing plate behind each lens
     bowl = [fi for fi, f in enumerate(L.faces) if f['tex'] == bowl_tex]
     out['bowl_twins'] = flip_faces(L, bowl)

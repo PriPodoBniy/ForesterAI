@@ -95,6 +95,10 @@ RHD = os.environ.get('SUG_RHD') == '1' or '--rhd' in sys.argv[3:]
 # door/hood/tailgate items and of the body paint/glass, door trim panels in the four door items, closing panels in the
 # body (blocks "I1" in section 4, "I2" before the write). SUG_NO_INTERIOR=1 reproduces the models without them byte-for-byte.
 INTERIOR = os.environ.get('SUG_NO_INTERIOR') != '1'
+# Tailgate opening (branch forester/trunkfix-2, docs/reports/trunkfix.md): the source floor ramp is laid flat up to the closed
+# tailgate and a sill trim goes down under the bumper top, instead of the flat wall + gutter that stood up in the opening
+# and stuck out through the closed tailgate. SUG_OLD_TRUNKWALL=1 reproduces the wall + gutter models byte-for-byte.
+OLD_TRUNKWALL = os.environ.get('SUG_OLD_TRUNKWALL') == '1'
 import interior_build as IB          # noqa: E402  (only used when INTERIOR)
 
 lods = mlod.parse(SRC)
@@ -1827,7 +1831,7 @@ if INTERIOR:
         _n0 = len(_L.faces)
         _tw = IB.flip_faces(_L, _fl)
         log.append('I2 body inner shell (LOD res %s): %d reversed twins of paint/glass faces (was %d faces)' % (_L.res, len(_tw), _n0))
-        _bc = IB.body_closing(_L, MATS, V2_BOWL_TEX, log)
+        _bc = IB.body_closing(_L, MATS, V2_BOWL_TEX, log, old_trunkwall=OLD_TRUNKWALL)
         log.append('I2 body closing (LOD res %s): %s, total %d faces now' % (_L.res, ', '.join('%s %d' % (k, len(v)) for k, v in _bc.items()), len(_L.faces)))
 
 mlod.write(lods, os.path.join(OUT, 'forester_rhd.p3d' if RHD else 'forester.p3d'))
