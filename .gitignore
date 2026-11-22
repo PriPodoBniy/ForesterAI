@@ -32,9 +32,9 @@ __pycache__/
 forester-mod/SUG_test_results_*.zip
 SUG_Forester_TestKit*.zip
 
-# RHD add-on build outputs (scripts/run_cycle.ps1)
+# RHD PBO build outputs (scripts/run_cycle.ps1)
 forester-mod/build-assets/assets-rhd/
 forester-mod/build-rhd/
 forester-mod/build-temp-rhd/
-forester-mod/testmod/@SUG_Forester_RHD/Addons/
+forester-mod/testmod/@SUG_Forester/Addons/SUG_Forester_RHD.pbo
 forester-mod/playprofile/

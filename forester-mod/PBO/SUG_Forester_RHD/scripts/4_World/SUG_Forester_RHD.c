@@ -1,4 +1,4 @@
-// Subaru Forester SF5, right-hand drive (add-on @SUG_Forester_RHD, needs @SUG_Forester).
+// Subaru Forester SF5, right-hand drive (SUG_Forester_RHD.pbo, shipped inside @SUG_Forester, needs SUG_Forester.pbo + SUG_Forester_Sounds.pbo).
 //
 // forester_rhd.p3d keeps every selection / memory point NAME of forester.p3d; only positions changed:
 //   seat 0 = driver    : pos_driver, crewDriver, seat_driver on the car's RIGHT (-X), steering wheel and cluster there too

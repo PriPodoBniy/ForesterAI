@@ -1,5 +1,5 @@
-// SUG_Forester_RHD - right-hand-drive Subaru Forester SF5, separate add-on (prefix SUG_Forester_RHD).
-// Needs @SUG_Forester (vehicle class, slots, parts, CfgNonAIVehicles proxies, textures/rvmats in \SUG_Forester\data)
+// SUG_Forester_RHD - right-hand-drive Subaru Forester SF5, own PBO (prefix SUG_Forester_RHD), shipped in the same mod folder @SUG_Forester.
+// Needs SUG_Forester.pbo (vehicle class, slots, parts, CfgNonAIVehicles proxies, textures/rvmats in \SUG_Forester\data)
 // and SUG_Forester_Sounds (it patches class SUG_Forester; requiredAddons makes sure the patch is in before we inherit).
 // Hand-maintained (small). model.cfg next to it is generated: build_config.py --rhd.
 //

@@ -2,7 +2,7 @@
 
 Usage:  python make_test_kit.py <out.zip>
 Kit layout (unzip to e.g. C:\\SUGTest):
-  RUN_TEST.bat              double-click: textures PNG->PAA, build the PBOs (car, sound, RHD add-on), run the DayZDiag test mission
+  RUN_TEST.bat              double-click: textures PNG->PAA, build the three PBOs (car, sound, RHD) into the one mod @SUG_Forester, run the DayZDiag test mission
   TESTING.md                instructions (Russian)
   forester-mod\\...         addon sources, test mission, textures, scripts
 Models are NOT rebuilt by the kit (forester-source is not included): run_cycle.ps1 skips that step automatically and
@@ -42,8 +42,8 @@ INCLUDE_FILES = [
     'scripts/mlod-tools/texgen.py', 'scripts/mlod-tools/paint_gloss.py',
     'scripts/mlod-tools/interior_build.py', 'scripts/mlod-tools/doorcard_layout.py',
     'testmod/@SUG_Forester/mod.cpp',
-    # right-hand-drive add-on (sources incl. forester_rhd.p3d come with PBO/SUG_Forester_RHD above)
-    'testmod/@SUG_Forester_RHD/mod.cpp', 'scripts/rhd_check.py',
+    # right-hand-drive PBO (sources incl. forester_rhd.p3d come with PBO/SUG_Forester_RHD above; it ships inside @SUG_Forester)
+    'scripts/rhd_check.py',
 ]
 
 

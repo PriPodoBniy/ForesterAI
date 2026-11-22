@@ -1,4 +1,4 @@
-"""Static checks for the right-hand-drive add-on SUG_Forester_RHD (no game, no DayZ Tools needed).
+"""Static checks for the right-hand-drive PBO SUG_Forester_RHD (ships inside @SUG_Forester) (no game, no DayZ Tools needed).
 
 Usage:  python rhd_check.py [path\\to\\PBO\\SUG_Forester] [path\\to\\PBO\\SUG_Forester_RHD]
 Exit code 0 = no errors (warnings allowed), 1 = errors.

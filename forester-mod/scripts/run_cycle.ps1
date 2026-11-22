@@ -1,21 +1,23 @@
 ﻿<#
 .SYNOPSIS
-  SUG_Forester test cycle: [assets] -> [config] -> AddonBuilder (mod + sound PBO [+ RHD add-on]) -> DayZDiag test mission -> results zip.
+  SUG_Forester test cycle: [assets] -> [config] -> AddonBuilder (three PBOs of ONE mod @SUG_Forester) -> DayZDiag test mission -> results zip.
 
 .DESCRIPTION
   Portable: finds DayZ, DayZ Tools and Python by itself (Steam libraries, registry), paths can be passed explicitly.
   Steps that need things a tester may not have are skipped automatically, using the committed files instead:
     - models   (build_assets.py) need Python + forester-source\ForesterNoWhellBackUp.p3d
     - config   (build_config.py) needs Python + the vanilla P:\DZ\vehicles\wheeled\config.cpp
-  Right-hand-drive add-on: when forester-mod\PBO\SUG_Forester_RHD exists (and no -SkipRHD) its model (build_assets.py --rhd),
-  model.cfg (build_config.py --rhd, Python only) and PBO are built too, into testmod\@SUG_Forester_RHD\Addons, and DayZDiag
-  gets -mod=<main>;<rhd>. If that build fails the test still runs with the main mod.
+  One mod folder: testmod\@SUG_Forester\Addons holds SUG_Forester.pbo, SUG_Forester_Sounds.pbo and SUG_Forester_RHD.pbo
+  (three PBOs, own prefixes/configs), DayZDiag gets a single -mod=...\@SUG_Forester.
+  Right-hand-drive PBO: when forester-mod\PBO\SUG_Forester_RHD exists (and no -SkipRHD) its model (build_assets.py --rhd),
+  model.cfg (build_config.py --rhd, Python only) and PBO are built too. If that build fails the test still runs without it.
+  SUG_Forester_RHD.pbo requires SUG_Forester_Sounds.pbo: when the sound PBO is missing the RHD PBO is removed from Addons.
   At the end all logs are packed into forester-mod\SUG_test_results_<date>.zip - send that file back.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1
   powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -SkipAssets
-  powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -SkipRHD          # main mod (+ sounds) only
+  powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -SkipRHD          # without the RHD PBO
   powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -NoBuild        # PBOs already in testmod\@SUG_Forester\Addons
   powershell -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -DayZ 'E:\SteamLibrary\steamapps\common\DayZ' -DayZTools 'E:\SteamLibrary\steamapps\common\DayZ Tools'
 #>
@@ -54,8 +56,6 @@ $assetsRhd  = Join-Path $mod 'build-assets\assets-rhd'
 $outRhd     = Join-Path $mod 'build-rhd'
 $tmpRhd     = Join-Path $mod 'build-temp-rhd'
 $abLogRhd   = Join-Path $mod 'build-ab-rhd.log'
-$testModRhd = Join-Path $mod 'testmod\@SUG_Forester_RHD'
-$addonsRhd  = Join-Path $testModRhd 'Addons'
 $doRhd      = (-not $SkipRHD) -and (Test-Path $pboRhd)
 
 if ($mod -match '\s' -or $mod -match '[^\x20-\x7E]') {
@@ -193,11 +193,8 @@ if (-not $NoBuild) {
             New-Item -ItemType Directory -Force $d | Out-Null
             Get-ChildItem $d -Force | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -Recurse }
         }
-        New-Item -ItemType Directory -Force $addonsRhd | Out-Null
-        Get-ChildItem $addonsRhd -Filter *.pbo -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
-        if (-not (Test-Path (Join-Path $testModRhd 'mod.cpp'))) {
-            Set-Content -Path (Join-Path $testModRhd 'mod.cpp') -Value @('name = "SUG_Forester_RHD";', 'dir = "@SUG_Forester_RHD";') -Encoding ascii
-        }
+        New-Item -ItemType Directory -Force $addons | Out-Null
+        Remove-Item -LiteralPath (Join-Path $addons 'SUG_Forester_RHD.pbo') -Force -ErrorAction SilentlyContinue   # no stale copy if the build fails
         if (-not (Test-Path 'P:\SUG_Forester')) {
             "NOTE: P:\SUG_Forester not found. forester_rhd.p3d uses \SUG_Forester\data\* (textures, rvmats); if the RHD build fails"
             "      or the RHD car is untextured, link the main mod into P: once:  mklink /J P:\SUG_Forester `"$pbo`""
@@ -206,39 +203,34 @@ if (-not $NoBuild) {
         $okRhd = Select-String -Path $abLogRhd -Pattern 'Build Successful' -Quiet
         "build rhd  : $okRhd"
         if ($okRhd) {
-            Copy-Item (Join-Path $outRhd 'SUG_Forester_RHD.pbo') $addonsRhd -Force
+            Copy-Item (Join-Path $outRhd 'SUG_Forester_RHD.pbo') $addons -Force
         } else {
             Get-Content $abLogRhd | Select-Object -Last 15
-            "RHD add-on not built: the test runs with the main mod only."
+            "RHD PBO not built: the test runs without it."
         }
     }
 }
 "=== PBOs used"
+# SUG_Forester_RHD.pbo has requiredAddons {SUG_Forester, SUG_Forester_Sounds}: without the sound PBO (-SkipSounds or a failed
+# sound build) DayZ stops at start-up with "Addon 'SUG_Forester_RHD' requires addon 'SUG_Forester_Sounds'" and the whole
+# test is lost. Then take the RHD PBO out of Addons (it is a build product, the source stays in PBO\SUG_Forester_RHD).
+$rhdPbo = Join-Path $addons 'SUG_Forester_RHD.pbo'
+if ((Test-Path $rhdPbo) -and -not (Test-Path (Join-Path $addons 'SUG_Forester_Sounds.pbo'))) {
+    Remove-Item -LiteralPath $rhdPbo -Force
+    "RHD PBO REMOVED from $addons : it requires SUG_Forester_Sounds.pbo, which is missing (the test runs without the RHD car)."
+}
 Get-ChildItem $addons -Filter *.pbo -ErrorAction SilentlyContinue | ForEach-Object { '  {0,-28} {1,10:N0} bytes  {2}' -f $_.Name, $_.Length, $_.LastWriteTime }
 $modArg = $testMod
-if (-not $SkipRHD -and (Get-ChildItem $addonsRhd -Filter *.pbo -ErrorAction SilentlyContinue)) {
-    Get-ChildItem $addonsRhd -Filter *.pbo | ForEach-Object { '  {0,-28} {1,10:N0} bytes  {2}' -f $_.Name, $_.Length, $_.LastWriteTime }
-    # SUG_Forester_RHD has requiredAddons {SUG_Forester, SUG_Forester_Sounds}: without the sound PBO (-SkipSounds or a failed
-    # sound build) DayZ stops at start-up with "Addon 'SUG_Forester_RHD' requires addon 'SUG_Forester_Sounds'" and the whole
-    # test is lost. Then run the main mod only.
-    if (Test-Path (Join-Path $addons 'SUG_Forester_Sounds.pbo')) {
-        $modArg = "$testMod;$testModRhd"
-    } else {
-        "RHD add-on NOT loaded: it requires SUG_Forester_Sounds.pbo, which is not in $addons (the test runs with the main mod only)."
-    }
-}
 "mods       : $modArg"
 
-# ---- -BuildOnly: stop here, pack the ready mod folders (PBOs + mod.cpp) into one zip, do not start the game ----------
+# ---- -BuildOnly: stop here, pack the ready mod folder (PBOs + mod.cpp) into one zip, do not start the game ----------
 if ($BuildOnly) {
     $pboZip = Join-Path $mod "SUG_Forester_PBO_$stamp.zip"
-    $parts = @($testMod)
-    if (Get-ChildItem $addonsRhd -Filter *.pbo -ErrorAction SilentlyContinue) { $parts += $testModRhd }
-    Compress-Archive -Path $parts -DestinationPath $pboZip -Force
+    Compress-Archive -Path $testMod -DestinationPath $pboZip -Force
     Stop-Transcript | Out-Null
     ""
     "PBO READY: $pboZip"
-    "  inside: @SUG_Forester\Addons (SUG_Forester.pbo, SUG_Forester_Sounds.pbo)" + $(if ($parts.Count -gt 1) { ", @SUG_Forester_RHD\Addons (SUG_Forester_RHD.pbo)" } else { "" })
+    "  inside: @SUG_Forester\Addons (" + ((Get-ChildItem $addons -Filter *.pbo -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ') + ")"
     "  NOT signed: sign with forester-mod\scripts\sign_release.ps1 (or DSSignFile) before a server with signature checks."
     return
 }

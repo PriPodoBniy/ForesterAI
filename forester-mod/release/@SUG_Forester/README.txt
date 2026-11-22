@@ -2,8 +2,12 @@ SUG Forester 0.2  -  Subaru Forester SF5 Turbo for DayZ (1.30+)
 ================================================================
 
 СОДЕРЖИМО / CONTENTS
-  @SUG_Forester\Addons\SUG_Forester.pbo           мод / the mod
-  ПОДПИСЬ: PBO НЕ ПОДПИСАН. Подпишите Addons\SUG_Forester.pbo своим ключом (DSSignFile.exe <ваш.biprivatekey> SUG_Forester.pbo),
+  ОДИН мод, три PBO в Addons (запуск с одним -mod=@SUG_Forester, второго мода нет):
+  @SUG_Forester\Addons\SUG_Forester.pbo           машина / the car
+  @SUG_Forester\Addons\SUG_Forester_Sounds.pbo    звук / sounds (обязателен для правого руля)
+  @SUG_Forester\Addons\SUG_Forester_RHD.pbo       правый руль / right-hand drive, класс SUG_Forester_RHD
+  (в этой папке лежит только SUG_Forester.pbo; остальные два собирает scripts\run_cycle.ps1 -BuildOnly)
+  ПОДПИСЬ: PBO НЕ ПОДПИСАНЫ. Подпишите все PBO из Addons\ своим ключом (DSSignFile.exe <ваш.biprivatekey> SUG_Forester.pbo),
   положите получившийся .bisign рядом с PBO, а ваш .bikey - в keys\ сервера.
   Автоматически (из репозитория): powershell -File forester-mod\scripts\sign_release.ps1  - создаст ключ ВНЕ репозитория,
   подпишет все PBO в Addons\ и положит .bikey в @SUG_Forester\Keys\.

@@ -14,7 +14,7 @@
 
 ## А. Только набор (без репы)
 1. Распаковать `SUG_Forester_Kit_6.zip` в `C:\SUGTest`.
-2. `BUILD_PBO.bat` — только PBO: `C:\SUGTest\forester-mod\SUG_Forester_PBO_<дата>.zip` (`@SUG_Forester` + `@SUG_Forester_RHD`).
+2. `BUILD_PBO.bat` — только PBO: `C:\SUGTest\forester-mod\SUG_Forester_PBO_<дата>.zip` (один мод `@SUG_Forester`, в `Addons` три PBO: `SUG_Forester`, `SUG_Forester_Sounds`, `SUG_Forester_RHD`).
 3. `RUN_TEST.bat` — сборка + автотест в DayZDiag, в конце zip с логами `SUG_test_results_<дата>.zip`.
 4. Что проверить глазами — `TESTING.md`.
 

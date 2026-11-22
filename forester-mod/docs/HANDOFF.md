@@ -23,7 +23,7 @@
 ## 3. Как устроен мод (forester-mod/)
 - `PBO/SUG_Forester/` (машина: config.cpp, model.cfg, scripts/4_World/SUG_Forester.c, data/*.paa|rvmat, vehicles/*.p3d MLOD),
   `PBO/SUG_Forester_Sounds/` (патч `class Sounds` на ванильных soundset'ах седана), `PBO/SUG_Forester_RHD/` (праворульный
-  аддон-мод, класс `SUG_Forester_RHD : SUG_Forester`, своя модель `forester_rhd.p3d`, зависит от основного и звукового).
+  PBO; все три PBO ставятся в ОДИН мод `@SUG_Forester\Addons`, запуск с одним `-mod=...\@SUG_Forester`, класс `SUG_Forester_RHD : SUG_Forester`, своя модель `forester_rhd.p3d`, зависит от основного и звукового).
 - Модели генерирует `scripts/mlod-tools/build_assets.py` из исходника `forester-source/ForesterNoWhellBackUp.p3d` +
   `fbx_data.json` (pure python, детерминированно; `--rhd` даёт RHD). **Руками p3d не правим.**
 - `config.cpp`, `model.cfg`, rvmat генерирует `build_config.py`, но он требует ванильный `P:\DZ\vehicles\wheeled\config.cpp`
