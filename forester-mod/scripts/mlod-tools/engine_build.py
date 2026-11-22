@@ -99,18 +99,16 @@ def engine_bay(L, mats, cx, log):
 
     def P(x, y, z):
         return (cx + x / K0, y / K0, z / K0)
-    zmax = -1e9
     for tile, x0, x1, y0, y1, z0, z1 in BOXES:
         B.box(P(x0, y0, z0), P(x1, y1, z1), tile)
-        zmax = max(zmax, z1)
     for tile, p0, p1, r, n in CYLS:
         _cyl(B, P(*p0), P(*p1), r / K0, n, tile)
-        zmax = max(zmax, p0[2] + r, p1[2] + r)
-    assert zmax < FIREWALL_REAL, ('engine part behind the firewall', zmax, FIREWALL_REAL)
     B.finish(sels=('engine',))
     ys = [L.pts[i][1] * K0 for i in B.pidx.values()]
     xs = [(L.pts[i][0] - cx) * K0 for i in B.pidx.values()]
     zs = [L.pts[i][2] * K0 for i in B.pidx.values()]
+    # measured on the generated points (cylinder radii along their own axis do not count)
+    assert max(zs) < FIREWALL_REAL, ('engine part behind the firewall', max(zs), FIREWALL_REAL)
     log.append('E1 engine bay (LOD res %s): %d faces (%d boxes, %d cylinders), real m: x %.3f..%.3f y %.3f..%.3f '
                'z %.3f..%.3f' % (L.res, len(B.faces), len(BOXES), len(CYLS), min(xs), max(xs), min(ys), max(ys),
                                  min(zs), max(zs)))

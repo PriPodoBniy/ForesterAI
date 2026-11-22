@@ -104,8 +104,10 @@ INTERIOR = os.environ.get('SUG_NO_INTERIOR') != '1'
 OLD_TRUNKWALL = os.environ.get('SUG_OLD_TRUNKWALL') == '1'
 # visual-2 (docs/reports/visual-2.md), both only with INTERIOR: end caps of the dashboard (block V2-2, before the RHD
 # cabin mirroring) and the tailgate inner card (V2-3, section 4). SUG_OLD_DASHCAP=1 / SUG_OLD_TAILGATE=1 = without them.
-OLD_DASHCAP = os.environ.get('SUG_OLD_DASHCAP') == '1'
-OLD_TAILGATE = os.environ.get('SUG_OLD_TAILGATE') == '1'
+# SUG_OLD_VISUAL2=1 = all three visual-2 rollbacks (with SUG_OLD_ENGINE, block E1): the pre-visual-2 models byte-for-byte.
+OLD_VISUAL2 = os.environ.get('SUG_OLD_VISUAL2') == '1'
+OLD_DASHCAP = OLD_VISUAL2 or os.environ.get('SUG_OLD_DASHCAP') == '1'
+OLD_TAILGATE = OLD_VISUAL2 or os.environ.get('SUG_OLD_TAILGATE') == '1'
 import interior_build as IB          # noqa: E402  (only used when INTERIOR)
 
 lods = mlod.parse(SRC)
@@ -547,7 +549,7 @@ SPARKPLUG_POS = (0.25, -0.20, -0.20)
 # at real size and the radiator 0.28 m (proxies keep their own size, the body was scaled by 0.5586). Default: no Niva
 # engine proxy, a procedural engine (engine_build.py, block E1 before the write) and the radiator / battery / spark-plug
 # attachment proxies moved under the hood (also in View / Fire Geometry, same constants). SUG_OLD_ENGINE=1 = before.
-OLD_ENGINE = os.environ.get('SUG_OLD_ENGINE') == '1'
+OLD_ENGINE = OLD_VISUAL2 or os.environ.get('SUG_OLD_ENGINE') == '1'
 import engine_build as EB            # noqa: E402
 if not OLD_ENGINE:
     RADIATOR_POS = EB.proxy_pos(EB.RADIATOR_REAL, BODY_AXIS_X, DY, DZ)
