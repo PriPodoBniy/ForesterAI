@@ -45,6 +45,11 @@ DOOR_POS_DY = 0.05 / SCALE
 DOOR_CON_OUT = 0.50 / SCALE
 WHEEL_W = 0.404
 WHEEL_MASS = 20.0          # kg in the wheel item's Geometry LOD (both reference mods use 20)
+# Door / hood / tailgate items: the Geometry LOD had NO #Mass# (an item without mass in Geometry has no physics body: it hangs where
+# CreateObject put it, cannot be dropped or thrown, admin-spawned parts float). 15 kg = weight=15000 g in config.cpp (docs/reports/gameplay.md,
+# TUNING.md). Rollback: SUG_OLD_PARTMASS=1 reproduces the old items byte-for-byte.
+PART_MASS = 15.0
+OLD_PARTMASS = os.environ.get('SUG_OLD_PARTMASS') == '1'
 WHEEL_CY = -1.103          # wheel centre height in model space (before lift)
 WHEEL_X_SRC = 1.228      # where the FBX wheel sits in the source scene (x of its centre); the mesh is placed from here
 # Wider track (owner, after kit 4: "wheels closer to the arches, outward, but not sticking out"), split front/rear after the
@@ -385,6 +390,8 @@ def build_item(key):
             wy0 = lo[1] + (hi[1] - lo[1]) * 0.55
             mlod.add_box(g, ['dmgZone_window'], lo[0], hi[0], wy0, hi[1], lo[2] + 0.1, hi[2] - 0.1)
         mlod.name_components(g)
+        if res == 1e13 and not OLD_PARTMASS:   # item mass lives in the Geometry LOD only (a second #Mass# makes binarize drop it)
+            g.tags.insert(len(g.tags) - 1, [1, '#Mass#', bytearray(struct.pack('<%df' % len(g.pts), *([PART_MASS / len(g.pts)] * len(g.pts))))])
         out.append(g)
     mlod.write(out, os.path.join(OUT, 'forester_%s.p3d' % key))
     log.append('item %s: %d faces, centre %s' % (key, len(fids), [round(v, 3) for v in c]))

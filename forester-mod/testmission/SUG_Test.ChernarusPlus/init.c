@@ -55,6 +55,7 @@ class SUGTestRunner
 			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Report, 5000, false);
 			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.EngineProbeStart, 1500, false);
 			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.EngineProbeRead, 4000, false);
+			GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.PartSpawnProbe, 700, false);	// every loose part on the ground (admin-console spawn check)
 		}
 		else
 		{
@@ -127,6 +128,34 @@ class SUGTestRunner
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SteerProbeKick, 2600, false);	// steering source probe (points audit section 6)
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.SteerProbeRead, 3400, false);
 		GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(this.Finish, 5000, false);
+	}
+
+	// [S] Admin-console spawn check: every loose part class created on the ground 40 m from the test cars, like COT / VPP / the DayZDiag item
+	// spawner do (CreateObjectEx on the surface). ok = an object came back; the config values are printed so a wrong weight/size shows in the log.
+	// Same APIs as the car spawns above. Expect nothing but "ok" lines; FAIL = class missing or scope < 1 (check CfgVehicles).
+	void PartSpawnProbe()
+	{
+		array<string> partClasses = {"SUG_Forester_Wheel", "SUG_Forester_Wheel_Ruined", "SUG_Forester_Wheel_Black", "SUG_Forester_Wheel_Black_Ruined",
+			"SUG_Forester_Door_1_1", "SUG_Forester_Door_2_1", "SUG_Forester_Door_1_2", "SUG_Forester_Door_2_2", "SUG_Forester_Hood", "SUG_Forester_Trunk"};
+		vector pbase = "7500 0 7500";
+		int okCount = 0;
+		for (int i = 0; i < partClasses.Count(); i++)
+		{
+			string cls = partClasses.Get(i);
+			vector pp = pbase + Vector(3.0 * i, 0, 40);
+			pp[1] = GetGame().SurfaceY(pp[0], pp[2]) + 0.5;
+			Object po = GetGame().CreateObjectEx(cls, pp, ECE_PLACE_ON_SURFACE | ECE_CREATEPHYSICS);
+			if (po)
+			{
+				okCount++;
+				Print("SUGTEST: partspawn " + cls + " ok pos " + po.GetPosition() + " cfgWeight " + GetGame().ConfigGetFloat("CfgVehicles " + cls + " weight") + " cfgScope " + GetGame().ConfigGetFloat("CfgVehicles " + cls + " scope"));
+			}
+			else
+			{
+				Print("SUGTEST: partspawn " + cls + " FAIL (CreateObjectEx returned null) exists " + GetGame().ConfigIsExisting("CfgVehicles " + cls));
+			}
+		}
+		Print("SUGTEST: partspawn RESULT " + okCount + " of " + partClasses.Count());
 	}
 
 	// Black-rim wheels: config model + what actually sits on the car (expect 4 x SUG_Forester_Wheel_Black among the attachments)
