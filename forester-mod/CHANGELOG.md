@@ -92,6 +92,9 @@
   `SUG_OLD_SEATVIEW=1`, офлайн `scripts/seat_ray_check.py` 80/80, проба `SUGTEST: seatray`; `docs/reports/seatfix.md`. [офлайн]
 - **Стрелки приборов шли в обратную сторону** (владелец в игре): знак `angle1` у всех четырёх перевёрнут, LHD и RHD;
   `docs/reports/needles.md`. [офлайн]
+- **Мотор, торпеда, багажник по скринам владельца** (`docs/reports/visual-2.md`): вместо ванильного мотора Нивы (торчал над
+  капотом на 0.4 м) свой мотор под капотом, прокси радиатора/аккумулятора/свечи перенесены под капот; заглушки торцов торпеды;
+  обшивка двери багажника с ручкой. Откат `SUG_OLD_VISUAL2=1` (или `SUG_OLD_ENGINE` / `SUG_OLD_DASHCAP` / `SUG_OLD_TAILGATE`). [офлайн]
 - `check_mod.py`: проверка текстур и материалов, прописанных внутри всех p3d (rvmat обязан быть, PAA или PNG в `textures-src`).
 - `check_mod.py`: PAA, у которого в репе есть только PNG в `textures-src`, — предупреждение, а не ошибка (его делает
   `convert_textures.ps1` перед сборкой). `seethrough_check.py --render`: виды `outside_front_track` / `outside_rear_track`.
