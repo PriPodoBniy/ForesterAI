@@ -243,7 +243,7 @@ Python на ПК: `D:\Steam\steamapps\common\Blender\5.2\python\bin\python.exe -
 в конце — пример «скрипта» настройки ощущения машины (скорость, разгон, л.с., слоты багажника и всё настраиваемое).
 Агенты: Opus `forester/lights-tailgate` (фары + дверь багажника), Opus `forester/crew-exit` (выход RHD + посадка),
 Sonnet `forester/headliner` (потолок), Sonnet `forester/config-05` (стрелки, спавн деталей, `docs/TUNING.md`),
-Sonnet — ресёрч звуков (без скачивания) → `scratchpad/sounds-sources.md`. Скрины: `/tmp/.../images/1-5` (только в контейнере).
+(уточнение владельца: посадка ВОДИТЕЛЯ норм, не трогать; чинить ЗАДНИХ пассажиров), Sonnet — ресёрч звуков (без скачивания) → `scratchpad/sounds-sources.md`. Скрины: `/tmp/.../images/1-5` (только в контейнере).
 После: мерж в `forester-0.5`, одна пересборка, проверки, байт-в-байт, симуляция, набор, TUNING владельцу.
 
 ## 6. Открытые задачи
