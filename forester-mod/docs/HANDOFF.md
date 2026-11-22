@@ -244,6 +244,8 @@ Python на ПК: `D:\Steam\steamapps\common\Blender\5.2\python\bin\python.exe -
 Агенты: Opus `forester/lights-tailgate` (фары + дверь багажника), Opus `forester/crew-exit` (выход RHD + посадка),
 Sonnet `forester/headliner` (потолок), Sonnet `forester/config-05` (стрелки, спавн деталей, `docs/TUNING.md`),
 (уточнение владельца: посадка ВОДИТЕЛЯ норм, не трогать; чинить ЗАДНИХ пассажиров), Sonnet — ресёрч звуков (без скачивания) → `scratchpad/sounds-sources.md`. Скрины: `/tmp/.../images/1-5` (только в контейнере).
+Звуки: ресёрч готов → `docs/reports/sounds-sources.md` (топ-10 freesound CC0/CC-BY, Subaru EJ205/Impreza/Forester; качать — только
+владелец, через аккаунт или Pixabay-зеркало для CC0; BBC/Sonniss/Zapsplat/Mixkit не годятся).
 После: мерж в `forester-0.5`, одна пересборка, проверки, байт-в-байт, симуляция, набор, TUNING владельцу.
 
 ## 6. Открытые задачи
