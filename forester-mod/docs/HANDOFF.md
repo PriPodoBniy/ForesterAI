@@ -212,6 +212,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File forester-mod\scripts\play_lo
 Последняя команда — игра: ты пешком, Forester в 8 м перед тобой, RHD справа. Автотест: `run_cycle.ps1 -SkipAssets -SkipConfig`.
 Python на ПК: `D:\Steam\steamapps\common\Blender\5.2\python\bin\python.exe -I`.
 
+## 5ж-облако. Тот же прогон глазами облачной сессии (22.11)
+- Локальная сессия на ПК собрала PBO и прогнала DayZDiag. Найдено: RPT «No config class entry for wheel entity
+  'SUG_Forester_Wheel_Black_Ruined'» + VM exception в тестовой миссии (init.c:36) при установке чёрных колёс.
+  Причина: `CarWheelType::SetReplacementTypes` ищет `<класс колеса>_Ruined` для каждого типа колеса.
+- Фикс с ПК (ветка `forester/black-wheel-ruined`, b6d26c5, смержен fast-forward): класс `SUG_Forester_Wheel_Black_Ruined :
+  SUG_Forester_Wheel_Ruined` в config.cpp и build_config.py. На ПК после фикса оба сообщения пропали, тест дошёл до `SUGTEST: DONE`.
+- Набор 6 с этим багом → **набор 7** (= 6 + фикс). Ждём от владельца полный zip результатов (`SUG_test_results_*.zip`) с ПК,
+  чтобы разобрать все строки SUGTEST, а не только эту.
+
 ## 6. Открытые задачи
 1. Риски масштаба для прогона 2 (из `model.md`): ход подвески в 1.79 раза меньше при той же жёсткости (может бить в отбой — поток gameplay); стойка в подкрылке и зазор кулак/труба на полной выкрутке ~2 см; нормали колеса из FBX инвертированы (как и раньше); `texgen.py` теперь отказывается печь с уменьшенной модели и нормирует радиус шины (перепечка шины/обода совпала с закоммиченными); `build-0.2/` и `release/` содержат старые PBO.
 2. Аудит точек внедрён (forester/pointsfix, в хабе; `points-audit.md` раздел 10): радиатор/аккумулятор/`carradiator` для долива,
