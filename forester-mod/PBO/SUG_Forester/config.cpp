@@ -275,6 +275,10 @@ class CfgVehicles
 		descriptionShort="$STR_SUG_Forester_Wheel_Black1";
 		model="\SUG_Forester\vehicles\forester_wheel_black.p3d";
 	};
+	class SUG_Forester_Wheel_Black_Ruined: SUG_Forester_Wheel_Ruined
+	{
+		scope=2;
+	};
 	class SUG_Forester_Door_1_1: CarDoor
 	{
 		scope=2;

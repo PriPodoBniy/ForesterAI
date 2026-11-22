@@ -569,7 +569,14 @@ BLACK_WHEEL = '''	class SUG_Forester_Wheel_Black: SUG_Forester_Wheel
 		descriptionShort="$STR_SUG_Forester_Wheel_Black1";
 		model="\\SUG_Forester\\vehicles\\forester_wheel_black.p3d";
 	};
+	class SUG_Forester_Wheel_Black_Ruined: SUG_Forester_Wheel_Ruined
+	{
+		scope=2;
+	};
 '''
+# CarWheelType::SetReplacementTypes looks up '<wheel class>_Ruined' for every wheel type; without
+# SUG_Forester_Wheel_Black_Ruined the RPT logs "No config class entry" and the black wheel has no ruined replacement.
+# It reuses the silver ruined wheel (destroyed model, ruined physics and names).
 # the vanilla blocks refer to GlobalHealth/DamageZones etc. via 'class DamageSystem: DamageSystem' (inheritance from CarDoor)
 for cname in ['SUG_Forester_Wheel', 'SUG_Forester_Wheel_Ruined', 'SUG_Forester_Door_1_1', 'SUG_Forester_Door_2_1', 'SUG_Forester_Door_1_2',
               'SUG_Forester_Door_2_2', 'SUG_Forester_Hood', 'SUG_Forester_Trunk', 'SUG_Forester']:
@@ -582,7 +589,7 @@ cfg = cfg.replace('class SUG_Forester: CarScript\n\t{', 'class SUG_Forester: Car
 NIVA = os.environ.get('NIVA_WHEELS') == '1'
 if NIVA:
     cfg = cfg.replace('SUGForester_Wheel_', 'NivaWheel_')
-    for pat in (r'^\tclass SUG_Forester_Wheel_Black\s*:', r'^\tclass SUG_Forester_Wheel_Ruined\s*:', r'^\tclass SUG_Forester_Wheel\s*:', r'^\tclass Slot_NivaWheel_1_1\b', r'^\tclass Slot_NivaWheel_1_2\b', r'^\tclass Slot_NivaWheel_2_1\b', r'^\tclass Slot_NivaWheel_2_2\b'):
+    for pat in (r'^\tclass SUG_Forester_Wheel_Black_Ruined\s*:', r'^\tclass SUG_Forester_Wheel_Black\s*:', r'^\tclass SUG_Forester_Wheel_Ruined\s*:', r'^\tclass SUG_Forester_Wheel\s*:', r'^\tclass Slot_NivaWheel_1_1\b', r'^\tclass Slot_NivaWheel_1_2\b', r'^\tclass Slot_NivaWheel_2_1\b', r'^\tclass Slot_NivaWheel_2_2\b'):
         s, e = block(cfg, pat)
         cfg = cfg[:s] + cfg[e:]
 open(os.path.join(OUT, 'config.cpp'), 'w', encoding='utf-8').write(cfg)
