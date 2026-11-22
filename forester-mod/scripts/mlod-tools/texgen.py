@@ -1290,7 +1290,20 @@ def _dc_texel(tile, fu, fv):
     elif tile in ('switch', 'handle', 'bezel'):
         k = 0.97 + 0.06 * fbm2(fu * 6.0, fv * 6.0, 323, 1)
         h = 0.0
-    else:                                                                  # plastic, pocket, armrest: grain
+    elif tile == 'metal':                                                  # cast aluminium: mottled, sand-cast pores
+        k = 0.86 + 0.26 * fbm2(fu * 7.0, fv * 7.0, 337, 3)
+        if _h(int(fu * 160), int(fv * 160), 0, 339) > 0.93:
+            k *= 0.8
+        h = 0.5 * fbm2(fu * 35.0, fv * 35.0, 341, 2) - 0.25
+    elif tile == 'reservoir':                                              # translucent PE: soft cloud, faint level band
+        k = 0.95 + 0.08 * fbm2(fu * 4.0, fv * 4.0, 343, 2)
+        if 0.42 < fv < 0.47:
+            k *= 0.88
+        h = 0.0
+    elif tile == 'accent':
+        k = 0.97 + 0.05 * fbm2(fu * 6.0, fv * 6.0, 347, 1)
+        h = 0.0
+    else:                                                                # plastic, pocket, armrest: grain
         k = 0.94 + 0.12 * fbm2(fu * 20.0, fv * 20.0, 329, 2)
         h = 0.35 * fbm2(fu * 45.0, fv * 45.0, 331, 2) - 0.17
     return (c[0] * k, c[1] * k, c[2] * k), h, DCL.SPEC[tile], (0.92 if tile in ('pocket', 'liner', 'bezel') else 1.0)

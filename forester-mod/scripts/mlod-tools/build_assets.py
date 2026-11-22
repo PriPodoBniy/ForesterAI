@@ -102,6 +102,10 @@ INTERIOR = os.environ.get('SUG_NO_INTERIOR') != '1'
 # tailgate and a sill trim goes down under the bumper top, instead of the flat wall + gutter that stood up in the opening
 # and stuck out through the closed tailgate. SUG_OLD_TRUNKWALL=1 reproduces the wall + gutter models byte-for-byte.
 OLD_TRUNKWALL = os.environ.get('SUG_OLD_TRUNKWALL') == '1'
+# visual-2 (docs/reports/visual-2.md), both only with INTERIOR: end caps of the dashboard (block V2-2, before the RHD
+# cabin mirroring) and the tailgate inner card (V2-3, section 4). SUG_OLD_DASHCAP=1 / SUG_OLD_TAILGATE=1 = without them.
+OLD_DASHCAP = os.environ.get('SUG_OLD_DASHCAP') == '1'
+OLD_TAILGATE = os.environ.get('SUG_OLD_TAILGATE') == '1'
 import interior_build as IB          # noqa: E402  (only used when INTERIOR)
 
 lods = mlod.parse(SRC)
@@ -342,6 +346,24 @@ def build_item(key):
             _nc = len(_cf)
             assert all(mn[_k] - c[_k] - 1e-6 <= _bb[0][_k] and _bb[1][_k] <= mx[_k] - c[_k] + 1e-6 for _k in range(3)), \
                 ('door card outside the door bounding box', key, _bb, mn, mx)
+        elif key == 'trunk' and not OLD_TAILGATE:
+            # V2-3 (visual-2): tailgate inner card. Obstacles = body faces around the closed tailgate, without the source
+            # floor ramp (block I2 lays it flat into the floor unless SUG_OLD_TRUNKWALL=1)
+            _own = set(fids)
+            _ramp = set() if OLD_TRUNKWALL else set(IB._trunk_ramp_faces(R1, MATS['Interior'][0], (0.0, DY, DZ)))
+            assert OLD_TRUNKWALL or len(_ramp) == 10, ('trunk floor ramp', len(_ramp))
+            _obs = []
+            for _fi, _f in enumerate(R1.faces):
+                if _fi in _own or _fi in _ramp or _f['mat'] == MATS['Windows'][1] or not _f['tex']:
+                    continue
+                _ps = [tuple(R1.pts[_v[0]][_k] - c[_k] for _k in range(3)) for _v in _f['verts'][:_f['nv']]]
+                if all(mn[_k] - c[_k] - 0.1 < sum(_p[_k] for _p in _ps) / len(_ps) < mx[_k] - c[_k] + 0.1 for _k in range(3)):
+                    for _k in range(1, _f['nv'] - 1):
+                        _obs.append((_ps[0], _ps[_k], _ps[_k + 1]))
+            _cf, _bb = IB.tailgate_card(sub, _n0, c, _obs, DY, BODY_AXIS_X, MATS['Interior'][0], MATS['Interior'][1], log)
+            _nc = len(_cf)
+            assert all(mn[_k] - c[_k] - 1e-6 <= _bb[0][_k] and _bb[1][_k] <= mx[_k] - c[_k] + 1e-6 for _k in range(3)), \
+                ('tailgate card outside the tailgate bounding box', _bb, mn, mx)
         log.append('I1 %s: %d inner-shell faces, %d door-card faces (was %d faces)' % (key, len(_tw), _nc, _n0))
     bone = SLOT[key][1]
     allf = list(range(len(sub.faces)))
@@ -520,6 +542,19 @@ def add_proxy(L, path, idx, pos, up=(0, 1, 0), dr=(0, 0, 1), sels=()):
 
 RADIATOR_POS = (0.0, -0.55, -0.95)     # pre-translate units; shared by the Visual LOD and View/Fire Geometry proxies
 BATTERY_POS = (-0.75, -0.30, 0.40)
+SPARKPLUG_POS = (0.25, -0.20, -0.20)
+# E1 (branch forester/visual-2, docs/reports/visual-2.md): the vanilla Niva engine proxy stood 0.40 m above the closed hood
+# at real size and the radiator 0.28 m (proxies keep their own size, the body was scaled by 0.5586). Default: no Niva
+# engine proxy, a procedural engine (engine_build.py, block E1 before the write) and the radiator / battery / spark-plug
+# attachment proxies moved under the hood (also in View / Fire Geometry, same constants). SUG_OLD_ENGINE=1 = before.
+OLD_ENGINE = os.environ.get('SUG_OLD_ENGINE') == '1'
+import engine_build as EB            # noqa: E402
+if not OLD_ENGINE:
+    RADIATOR_POS = EB.proxy_pos(EB.RADIATOR_REAL, BODY_AXIS_X, DY, DZ)
+    BATTERY_POS = EB.proxy_pos(EB.BATTERY_REAL, BODY_AXIS_X, DY, DZ)
+    SPARKPLUG_POS = EB.proxy_pos(EB.SPARKPLUG_REAL, BODY_AXIS_X, DY, DZ)
+    log.append('E1 proxies (pre-translate): radiator_car %s, battery_car %s, sparkplug %s; nivaengine proxy dropped'
+               % tuple([round(v, 4) for v in p] for p in (RADIATOR_POS, BATTERY_POS, SPARKPLUG_POS)))
 
 
 def add_all_proxies(L):
@@ -530,10 +565,11 @@ def add_all_proxies(L):
     for key, (slot, bone, src) in SLOT.items():
         add_proxy(L, '\\SUG_Forester\\vehicles\\forester_%s' % key, 1, item_centers[key],
                   sels=[bone, slot, slot.lower()])
-    add_proxy(L, '\\dz\\vehicles\\wheeled\\offroadhatchback\\proxy\\nivaengine', 1, (0.0, -0.45, -0.20), dr=(0, 0, -1), sels=['engine'])
+    if OLD_ENGINE:
+        add_proxy(L, '\\dz\\vehicles\\wheeled\\offroadhatchback\\proxy\\nivaengine', 1, (0.0, -0.45, -0.20), dr=(0, 0, -1), sels=['engine'])
     add_proxy(L, '\\dz\\vehicles\\parts\\battery_car', 1, BATTERY_POS, up=(0, 0.999, -0.035), dr=(1, 0, 0), sels=['battery'])
     add_proxy(L, '\\dz\\vehicles\\parts\\radiator_car', 1, RADIATOR_POS, dr=(0, 0, -1), sels=['radiator'])
-    add_proxy(L, '\\dz\\vehicles\\parts\\sparkplug', 1, (0.25, -0.20, -0.20), sels=['sparkplug'])
+    add_proxy(L, '\\dz\\vehicles\\parts\\sparkplug', 1, SPARKPLUG_POS, sels=['sparkplug'])
     add_proxy(L, '\\dz\\vehicles\\parts\\replacement_headlight', 1, (1.112, -0.407, -1.165), up=(0, 0, -1), dr=(0, 1, 0), sels=['Reflector_1_1'])
     add_proxy(L, '\\dz\\vehicles\\parts\\replacement_headlight', 2, (-1.078, -0.407, -1.165), up=(0, 0, -1), dr=(0, 1, 0), sels=['Reflector_2_1'])
     add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_driver', 1, drv, sels=['crewdriver'])
@@ -1588,6 +1624,10 @@ if INTERIOR:
     # I2a: reversed twins of the A-pillar trim faces that face the body side (before R2: RHD mirrors them with the trims)
     for _L in (lods[0], lods[1]):
         IB.apillar_twins(_L, MATS, log)
+    if not OLD_DASHCAP:
+        # V2-2 (visual-2): dashboard end caps, before R2 so that RHD mirrors them with the dashboard
+        for _L in (lods[0], lods[1]):
+            IB.dash_caps(_L, MATS, log)
 
 NEEDLES = {}                       # LOD res -> needle_parts() of the unmirrored LOD (both variants, used by block 10c)
 for _L in (lods[0], lods[1]):
@@ -1836,6 +1876,11 @@ if INTERIOR:
         log.append('I2 body inner shell (LOD res %s): %d reversed twins of paint/glass faces (was %d faces)' % (_L.res, len(_tw), _n0))
         _bc = IB.body_closing(_L, MATS, V2_BOWL_TEX, log, old_trunkwall=OLD_TRUNKWALL)
         log.append('I2 body closing (LOD res %s): %s, total %d faces now' % (_L.res, ', '.join('%s %d' % (k, len(v)) for k, v in _bc.items()), len(_L.faces)))
+# ==================================================================== E1. ENGINE BAY (visual-2, engine_build.py; SUG_OLD_ENGINE=1: Niva proxy)
+# Procedural engine instead of the vanilla Niva engine proxy, the same in LHD and RHD (after R2: not mirrored).
+if not OLD_ENGINE:
+    for _L in (lods[0], lods[1]):
+        EB.engine_bay(_L, MATS, BODY_AXIS_X, log)
 
 mlod.write(lods, os.path.join(OUT, 'forester_rhd.p3d' if RHD else 'forester.p3d'))
 

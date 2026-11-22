@@ -713,7 +713,54 @@ RENDERS = {
     # straight from the front / back at wheel height: tyre outer faces vs the arch lips (wider track, after kit 4)
     'outside_front_track':   ((0.0, 1.0, -11.0), (0.0, 0.9, 0.0), 30.0, (), 1.0),
     'outside_rear_track':    ((0.0, 1.0, 11.5), (0.0, 0.9, 2.0), 30.0, (), 1.0),
+    # visual-2 (docs/reports/visual-2.md): engine bay from above (hood open) and at the hood line (hood closed), the
+    # dashboard ends through the open front doors, the tailgate inner side. --proxy-boxes draws the vanilla parts.
+    'engine_bay':            ((1.6, 3.9, -5.9), (0.0, 1.25, -2.45), 42.0, ('hood',), 1.2),
+    'engine_bay_side':       ((3.2, 1.55, -2.6), (0.0, 1.45, -2.6), 50.0, ('hood',), 1.2),
+    'engine_hood_closed':    ((2.6, 2.3, -6.4), (0.0, 1.6, -2.4), 40.0, (), 1.0),
+    'dash_side_2_1':         ((-2.7, 2.05, 0.9), (-1.2, 1.55, -1.0), 55.0, ('door_2_1',), 1.6),
+    'dash_side_1_1':         ((2.7, 2.05, 0.9), (1.2, 1.55, -1.0), 55.0, ('door_1_1',), 1.6),
+    'dash_end_2_1':          ((-2.5, 1.75, -0.45), (-1.0, 1.5, -1.05), 45.0, ('door_2_1',), 1.6),
+    'dash_end_1_1':          ((2.5, 1.75, -0.45), (1.0, 1.5, -1.05), 45.0, ('door_1_1',), 1.6),
+    'tailgate_inner':        ((0.6, 1.7, 7.4), (0.0, 2.9, 4.6), 60.0, ('trunk',), 1.6),
 }
+
+# Vanilla attachment / engine proxies are not in the repo (Bohemia content): --proxy-boxes draws their visual-LOD bounding
+# boxes (measured from the binarized models of DayZ 1.2x, metres, proxy frame: x = up x dir, y = up, z = dir) as orange
+# boxes at the proxy triangles, to judge fit under the hood. Numbers only, no geometry. See docs/reports/visual-2.md.
+PROXY_BOXES = {
+    'nivaengine':   ((-0.825, -0.026, -0.442), (0.816, 0.652, 0.753)),
+    'radiator_car': ((-0.366, 0.001, -0.074), (0.366, 0.518, 0.050)),
+    'battery_car':  ((-0.083, 0.000, -0.130), (0.083, 0.240, 0.128)),
+    'sparkplug':    ((-0.057, -0.061, -0.035), (0.028, 0.092, 0.048)),
+}
+
+
+def proxy_box_tris(B, scale_body=True):
+    """Orange box triangles (kind 'other', double-sided) for every vanilla proxy of PROXY_BOXES in LOD B."""
+    out = []
+    n = len(B.pts)
+    for t in B.tags:
+        if not t[1].startswith('proxy:'):
+            continue
+        key = t[1].split('\\')[-1].split('.')[0].lower()
+        if key not in PROXY_BOXES:
+            continue
+        f = B.faces[[i for i in range(len(B.faces)) if t[2][n + i]][0]]
+        p0, p1, p2 = [tuple(B.pts[v[0]][:3]) for v in f['verts'][:3]]
+        up = _norm(_sub(p1, p0))
+        dr = _norm(_sub(p2, p0))
+        ax = _cross(up, dr)
+        lo, hi = PROXY_BOXES[key]
+
+        def W(x, y, z, p0=p0, up=up, dr=dr, ax=ax):
+            return _add(p0, _add(_add(_mul(ax, x), _mul(up, y)), _mul(dr, z)))
+        c = [W(*(hi[i] if (m >> i) & 1 else lo[i] for i in range(3))) for m in range(8)]
+        for q in ((0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)):
+            P = [c[i] for i in q]
+            for tri in ((P[0], P[1], P[2]), (P[0], P[2], P[3])):
+                out.append(Tri(tri, 'other', 'proxy:' + key, ((0, 0), (0, 0), (0, 0)), '#(argb,8,8,3)color(1,0.55,0.1,1,CO)', True))
+    return out
 
 
 # ------------------------------------------------------------------------------------------- main
@@ -787,6 +834,9 @@ def main(argv=None):
     ap.add_argument('--before-veh', default=None, help='with --render: render these models too, left half (before | after)')
     ap.add_argument('--before-tex', default=None, help='textures of --before-veh (default: --tex)')
     ap.add_argument('--diag', type=int, default=0, help='list the N back faces seen most often')
+    ap.add_argument('--body', default='forester.p3d', help='with --render: body file name in --veh / --before-veh '
+                                                           '(forester_rhd.p3d for an RHD build folder)')
+    ap.add_argument('--proxy-boxes', action='store_true', help='with --render: draw the vanilla proxies (PROXY_BOXES) as boxes')
     a = ap.parse_args(argv)
     if a.render:
         texs = load_textures(a.tex)
@@ -794,15 +844,22 @@ def main(argv=None):
         os.makedirs(a.render, exist_ok=True)
         names = a.only.split(',') if a.only else list(RENDERS)
         W, H = (480, 315) if a.before_veh else (640, 420)
+
+        def scene(veh, opn):
+            body = os.path.join(veh, a.body)
+            S_ = load_scene(body, veh, open_items=opn)
+            if a.proxy_boxes:
+                S_['tris'] += proxy_box_tris(mlod.parse(body)[0])
+            return S_
         for name in names:
             eye, tgt, fov, opn, ex = RENDERS[name]
             fn = os.path.join(a.render, 'interior_%s%s.png' % (name, ('_' + a.tag) if a.tag else ''))
-            S = load_scene(os.path.join(a.veh, 'forester.p3d'), a.veh, open_items=opn)
+            S = scene(a.veh, opn)
             if not a.before_veh:
                 render_view(S, texs, eye, tgt, W, H, fn, fov=fov, exposure=ex)
             else:                                   # side by side: before (left) | after (right), 8 px white gap
                 img_a = render_view(S, texs, eye, tgt, W, H, None, fov=fov, exposure=ex)
-                S0 = load_scene(os.path.join(a.before_veh, 'forester.p3d'), a.before_veh, open_items=opn)
+                S0 = scene(a.before_veh, opn)
                 img_b = render_view(S0, btexs, eye, tgt, W, H, None, fov=fov, exposure=ex)
                 gap = 8
                 WW = 2 * W + gap

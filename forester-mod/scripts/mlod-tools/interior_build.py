@@ -571,14 +571,14 @@ def _jamb(ptris, y, side):
     return min(apex, key=lambda p: (round(side * p[0], 6), p[1]))[0], max(round(p[1], 6) for p in cand)
 
 
-def _trunk_ramp_faces(L, itex):
+def _trunk_ramp_faces(L, itex, off=(0.0, 0.0, 0.0)):
     """Source trunk floor ramp: interior faces whose points all lie on the floor rear edge (y TRUNK_FLOOR_Y, z TRUNK_FLOOR_Z) or
-    on the glass line (y in TRUNK_RAMP_TOP_Y, z > 3.55), with points on both."""
+    on the glass line (y in TRUNK_RAMP_TOP_Y, z > 3.55), with points on both. off: added to the points (final frame)."""
     out = []
     for fi, f in enumerate(L.faces):
         if f['tex'] != itex or f['nv'] < 3:
             continue
-        ps = [L.pts[v[0]][:3] for v in f['verts'][:f['nv']]]
+        ps = [[L.pts[v[0]][k] + off[k] for k in range(3)] for v in f['verts'][:f['nv']]]
         low = [abs(p[1] - TRUNK_FLOOR_Y) < 0.002 and abs(p[2] - TRUNK_FLOOR_Z) < 0.002 for p in ps]
         top = [TRUNK_RAMP_TOP_Y[0] < p[1] < TRUNK_RAMP_TOP_Y[1] and p[2] > 3.55 for p in ps]
         if all(a or b for a, b in zip(low, top)) and any(low) and any(top):
@@ -840,3 +840,210 @@ def apillar_twins(L, mats, log):
     log.append('I2a A-pillar zone + headliner front lip (LOD res %s): %d interior faces seen from behind -> twins'
                % (L.res, len(cand)))
     return tw
+
+
+# ------------------------------------------------------------------------------------------- visual-2: dashboard end caps
+# Owner, in game: through the open front passenger door the side of the dashboard is open (an empty cavity). The source
+# dashboard is a shell: top (y 1.821), rear face (z ~ -0.94) and the lower slope down to y ~1.245 end at |x - c| ~1.33..1.37
+# with nothing between them and the firewall (z -1.46): seen from the door opening one looks into the dash. Cap: one
+# surface per end, row by row (horizontal sections of the interior at DASHCAP_ROWS heights): x = the outermost dash point
+# of the row - DASHCAP_IN, from the rear dash surface (- DASHCAP_TUCK, inside the dash) forward to the firewall or to the
+# cowl paint, whichever is nearer (+ DASHCAP_FRONT_GAP). Visible toward the door. Built BEFORE the RHD cabin mirroring (R2):
+# the caps are interior faces of their own (own points), so RHD mirrors them with the dashboard.
+DASHCAP_Y = (1.25, 1.815)        # rows (final frame, pre-scale): bottom of the lower slope .. under the dash top (1.821)
+DASHCAP_ROWS = 24
+DASHCAP_BOX = (1.0, 1.45, -1.40, -0.85)   # dash end search: |x - c| from, to; z from, to
+DASHCAP_IN = 0.004
+DASHCAP_TUCK = 0.003
+DASHCAP_FRONT_GAP = 0.006
+
+
+def dash_caps(L, mats, log):
+    paint_f = [fi for fi, f in enumerate(L.faces) if f['tex'] == mats['Paint'][0]]
+    itex, imat = mats['Interior']
+    int_f = [fi for fi, f in enumerate(L.faces) if f['tex'] == itex]
+    px = [L.pts[v[0]][0] for fi in paint_f for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
+    cx = round((min(px) + max(px)) / 2.0, 4)
+    itris = face_tris(L, int_f)
+    ptris = face_tris(L, paint_f)
+    B = Builder(L, itex, imat)
+    y0, y1 = DASHCAP_Y
+    stats = []
+    for s in (1.0, -1.0):
+        rows = []
+        for r in range(DASHCAP_ROWS):
+            y = y0 + (y1 - y0) * r / (DASHCAP_ROWS - 1)
+            pts = []
+            for a, b in _plane_segments(itris, 1, y):
+                for p in (a, b):
+                    d = s * (p[0] - cx)
+                    if DASHCAP_BOX[0] < d < DASHCAP_BOX[1] and DASHCAP_BOX[2] < p[1] < DASHCAP_BOX[3]:
+                        pts.append((d, p[1]))
+            if not pts:
+                rows.append(None)
+                continue
+            xe = max(d for d, z in pts)
+            zr = max(z for d, z in pts if d > xe - 0.03)
+            xs = cx + s * (xe - DASHCAP_IN)
+            zf = FIREWALL_Z
+            for (a, b) in _plane_segments(ptris, 1, y):           # cowl paint between the firewall and the dash
+                if (a[0] - xs) * (b[0] - xs) <= 0 and a[0] != b[0]:
+                    z = a[1] + (b[1] - a[1]) * (xs - a[0]) / (b[0] - a[0])
+                    if FIREWALL_Z < z < zr - 0.02:
+                        zf = max(zf, z)
+            rows.append((xs, y, zr - DASHCAP_TUCK, zf + DASHCAP_FRONT_GAP))
+        nf = len(B.faces)
+        for a, b in zip(rows, rows[1:]):
+            if a is None or b is None:
+                continue
+            q = [(a[0], a[1], a[2]), (a[0], a[1], a[3]), (b[0], b[1], b[3]), (b[0], b[1], b[2])]
+            uv = [_planar_uv('plastic', p[2], p[1], FIREWALL_Z, -0.90, y1, y0) for p in q]
+            for t in ((0, 1, 2), (0, 2, 3)):
+                B.face([q[i] for i in t], (s, 0.0, 0.0), [uv[i] for i in t])
+        ok = [r for r in rows if r]
+        stats.append('%s: %d faces, %d/%d rows, |x-c| %.3f..%.3f, rear z %.3f..%.3f, front z %.3f..%.3f'
+                     % ('+x' if s > 0 else '-x', len(B.faces) - nf, len(ok), DASHCAP_ROWS,
+                        min(abs(r[0] - cx) for r in ok), max(abs(r[0] - cx) for r in ok),
+                        min(r[2] for r in ok), max(r[2] for r in ok), min(r[3] for r in ok), max(r[3] for r in ok)))
+    log.append('V2-2 dashboard end caps (LOD res %s): %s' % (L.res, '; '.join(stats)))
+    return B.faces
+
+
+# ------------------------------------------------------------------------------------------- visual-2: tailgate card
+# Owner, in game: the door cards are there, the tailgate has no inner trim (only the reversed twin of its paint). Card:
+# like the door cards (grid on the inner side of the skin, edge strips back to the skin, a pull handle), built in the
+# tailgate item (local frame = source frame - centre), on the lower panel between TG_Y_BOT (above the trunk floor, final
+# y 1.423) and the glass bottom - TG_GLASS_GAP, within +-TG_HALF_W of the paint symmetry plane (the opening is +-1.08 at
+# the sill: the card passes through it when the tailgate closes). Rays along z (the tailgate inner side faces -z).
+TG_Y_BOT = 1.47
+TG_GLASS_GAP = 0.035
+TG_T = 0.060                  # card this far in front of the skin (pre-scale; 3.4 cm real)
+TG_HALF_W = 1.00
+TG_MARGIN = 0.05              # inset from the skin outline (x)
+TG_ROWS = 8
+TG_COLS = 17
+TG_BAND = (1.50, 1.725)       # the card height range is drawn with this band of the door-card tile (grained plastic)
+# (name, x from, to (about the paint plane), y from, to (final), depth from, to (from the card toward the cabin), tile)
+TG_FEATURES = [
+    ('grip_bezel', -0.130, 0.130, 1.500, 1.575, 0.000, 0.008, 'bezel'),
+    ('grip_post_l', -0.110, -0.085, 1.515, 1.560, 0.000, 0.040, 'handle'),
+    ('grip_post_r', 0.085, 0.110, 1.515, 1.560, 0.000, 0.040, 'handle'),
+    ('grip_bar', -0.110, 0.110, 1.515, 1.560, 0.040, 0.060, 'handle'),
+]
+
+
+def tailgate_card(sub, n0, centre, obstacles, dy, axis_x, tex, mat, log):
+    """sub: tailgate visual LOD (local frame), n0: its original faces; obstacles: body triangles (doors closed, local
+    frame); dy: final y = source y + dy; axis_x: paint symmetry plane x (source frame). Returns (faces, (lo, hi))."""
+    perm = lambda p: (p[2], p[1], p[0])            # noqa: E731  XRay casts along its first coordinate: here z
+    paint = [fi for fi in range(n0) if 'glass' not in sub.faces[fi]['mat']]
+    glass = [fi for fi in range(n0) if 'glass' in sub.faces[fi]['mat']]
+    skin_ray = XRay([tuple(perm(p) for p in t) for t in face_tris(sub, paint)])
+    obs_ray = XRay([tuple(perm(p) for p in t) for t in obstacles])
+    cy = centre[1]
+    xc = axis_x - centre[0]
+
+    def yl(y_final):
+        return y_final - dy - cy
+
+    def yf(y_local):
+        return y_local + dy + cy
+    gy = min(sub.pts[v[0]][1] for fi in glass for v in sub.faces[fi]['verts'][:sub.faces[fi]['nv']])
+    y_top = gy - TG_GLASS_GAP
+    y_bot = yl(TG_Y_BOT)
+    assert y_top - y_bot > 0.15, ('tailgate card too low', yf(y_bot), yf(y_top))
+
+    def skin(x, y):
+        h = skin_ray.hits(y, x)
+        return max(h) if h else None
+
+    def half(y):
+        """half width about xc where the skin exists at height y (1 cm steps), minus TG_MARGIN, at most TG_HALF_W."""
+        w = []
+        for s in (1.0, -1.0):
+            k = 0
+            while skin(xc + s * 0.01 * (k + 1), y) is not None and k < 200:
+                k += 1
+            w.append(0.01 * k)
+        return min(min(w) - TG_MARGIN, TG_HALF_W)
+    rows = [y_bot + (y_top - y_bot) * r / (TG_ROWS - 1) for r in range(TG_ROWS)]
+    hw = [half(y) for y in rows]
+    hw = [min(hw[k] for k in (r - 1, r, r + 1) if 0 <= k < TG_ROWS) for r in range(TG_ROWS)]
+    W = max(hw)
+    grid = []
+    push_n = 0
+    for r, y in enumerate(rows):
+        row = []
+        for k in range(TG_COLS):
+            x = xc - hw[r] + 2.0 * hw[r] * k / (TG_COLS - 1)
+            zs = skin(x, y)
+            assert zs is not None, ('tailgate skin missing', x, y)
+            need = zs - TG_T
+            for dy_ in (-0.04, 0.0, 0.04):
+                for dx_ in (-0.04, 0.0, 0.04):
+                    for z in obs_ray.hits(y + dy_, x + dx_):
+                        if zs - 0.5 < z < zs - 0.01:
+                            need = max(need, z + CARD_CLEAR)
+            z = min(need, zs - CARD_MIN_DEPTH)
+            push_n += z > zs - TG_T + 1e-6
+            row.append([x, y, z, zs])
+        grid.append(row)
+    B = Builder(sub, tex, mat)
+    inward = (0.0, 0.0, -1.0)
+    tu0, tv0, tu1, tv1 = DCL.tile_inner('card_front')
+    b0, b1 = TG_BAND
+
+    def card_uv(p):
+        fu = (p[0] - (xc - W)) / (2.0 * W)
+        ym = b1 - (yf(p[1]) - yf(y_bot)) / (yf(y_top) - yf(y_bot)) * (b1 - b0)
+        fv = (DCL.CARD_Y_TOP - ym) / (DCL.CARD_Y_TOP - DCL.CARD_Y_BOT)
+        return (tu0 + (tu1 - tu0) * min(1.0, max(0.0, fu)), tv0 + (tv1 - tv0) * min(1.0, max(0.0, fv)))
+    P = lambda g: (g[0], g[1], g[2])                 # noqa: E731
+    for r in range(TG_ROWS - 1):
+        for k in range(TG_COLS - 1):
+            q = [P(grid[r][k]), P(grid[r][k + 1]), P(grid[r + 1][k + 1]), P(grid[r + 1][k])]
+            B.face(q, inward, [card_uv(p) for p in q])
+    # edge strips: card outline -> just in front of the skin
+    ring = [grid[0][k] for k in range(TG_COLS)] + [grid[r][TG_COLS - 1] for r in range(1, TG_ROWS)] + \
+           [grid[TG_ROWS - 1][k] for k in range(TG_COLS - 2, -1, -1)] + [grid[r][0] for r in range(TG_ROWS - 2, 0, -1)]
+    mx_ = sum(g[0] for g in ring) / len(ring)
+    my_ = sum(g[1] for g in ring) / len(ring)
+    for i in range(len(ring)):
+        a, b = ring[i], ring[(i + 1) % len(ring)]
+        wa = (a[0], a[1], a[3] - RETURN_GAP)
+        wb = (b[0], b[1], b[3] - RETURN_GAP)
+        if wa[2] - a[2] < 0.004 or wb[2] - b[2] < 0.004:
+            continue
+        e = (b[0] - a[0], b[1] - a[1])
+        nrm = (e[1], -e[0])
+        if nrm[0] * (0.5 * (a[0] + b[0]) - mx_) + nrm[1] * (0.5 * (a[1] + b[1]) - my_) < 0:
+            nrm = (-nrm[0], -nrm[1])
+        B.quad_tile([P(a), P(b), wb, wa], (nrm[0], nrm[1], 0.0), 'plastic')
+
+    def card_z(x, y):
+        """card surface z at (x, y): bilinear in the grid."""
+        t = (y - rows[0]) / (rows[1] - rows[0])
+        r = min(TG_ROWS - 2, max(0, int(t)))
+        w = min(1.0, max(0.0, t - r))
+        out = []
+        for rr in (r, r + 1):
+            f = (x - (xc - hw[rr])) / (2.0 * hw[rr]) * (TG_COLS - 1)
+            k = min(TG_COLS - 2, max(0, int(f)))
+            u = min(1.0, max(0.0, f - k))
+            out.append(grid[rr][k][2] * (1 - u) + grid[rr][k + 1][2] * u)
+        return out[0] * (1 - w) + out[1] * w
+    for name, x0, x1, fy0, fy1, d0, d1, tile in TG_FEATURES:
+        ya, yb = yl(fy0), yl(fy1)
+        xa, xb = xc + x0, xc + x1
+        zz = [card_z(x, y) for x in (xa, 0.5 * (xa + xb), xb) for y in (ya, yb)]
+        back = max(zz) + 0.006 if d0 == 0.0 else min(zz) - d0
+        front = min(zz) - d1
+        B.box((xa, ya, front), (xb, yb, back), tile, skip=('+z',) if d0 == 0.0 else ())
+    faces = B.faces
+    lo_ = [min(sub.pts[B.pidx[k]][i] for k in B.pidx) for i in range(3)]
+    hi_ = [max(sub.pts[B.pidx[k]][i] for k in B.pidx) for i in range(3)]
+    log.append('V2-3 tailgate card: %d faces (%d features), y %.3f..%.3f (final, pre-scale), half width %.3f..%.3f about '
+               'x %.4f, depth %.3f, %d of %d grid points pushed toward the skin by body geometry'
+               % (len(faces), len(TG_FEATURES), yf(y_bot), yf(y_top), min(hw), max(hw), axis_x, TG_T, push_n,
+                  TG_ROWS * TG_COLS))
+    return faces, (lo_, hi_)

@@ -32,6 +32,10 @@ TILES = {
     'pocket':     _px(472, 768, 528, 832),   # map pocket, slightly darker
     'carpet':     _px(400, 840, 464, 904),   # dark needle-felt carpet (floor / trunk / liners seen from inside)
     'liner':      _px(472, 840, 528, 904),   # near-black textured liner (firewall, wheel-well liners, jambs, backing plates)
+    # visual-2 (docs/reports/visual-2.md): engine-bay parts of engine_build.py, in the free strip under carpet / liner
+    'metal':      _px(400, 906, 448, 934),   # cast aluminium: engine block, heads, intake plenum, pulleys
+    'reservoir':  _px(452, 906, 496, 934),   # milky translucent-looking plastic: coolant / brake fluid reservoirs
+    'accent':     _px(500, 906, 532, 934),   # yellow-orange: oil filler cap, dipstick handle
 }
 TILE_PAD = 3                                  # texels (of ATLAS) kept free inside each tile edge
 
@@ -52,12 +56,14 @@ COL = {
     'grille': (30, 30, 32), 'grille_hole': (12, 12, 13), 'switch': (16, 16, 18), 'switch_mark': (120, 122, 126),
     'handle': (92, 94, 98), 'armrest': (58, 58, 62), 'bezel': (20, 20, 22), 'plastic': (48, 48, 51),
     'pocket': (40, 40, 43), 'carpet': (36, 36, 38), 'liner': (26, 26, 28),
+    'metal': (118, 120, 122), 'reservoir': (188, 184, 168), 'accent': (222, 168, 34),
 }
 # (specular, glossiness) of the smdi, as texgen INT_SPEC
 SPEC = {
     'cap': (50, 55), 'upper': (45, 60), 'insert': (14, 25), 'lower': (45, 60), 'kick': (35, 45),
     'grille': (30, 40), 'switch': (120, 160), 'handle': (140, 150), 'armrest': (40, 50), 'bezel': (60, 70),
     'plastic': (45, 60), 'pocket': (40, 50), 'carpet': (10, 20), 'liner': (20, 30),
+    'metal': (90, 70), 'reservoir': (60, 90), 'accent': (80, 110),
 }
 
 
