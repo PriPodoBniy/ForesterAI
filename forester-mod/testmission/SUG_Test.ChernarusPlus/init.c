@@ -98,6 +98,9 @@ class SUGTestRunner
 		Print("SUGTEST: pos " + car.GetPosition() + " ori " + car.GetOrientation());
 		ReportChecks();
 		ReportRHD();
+		SeatRayProbe(m_Car, "LHD");
+		SeatRayProbe(m_Rhd, "RHD");
+		SeatRayProbe(m_Sedan, "SEDAN");
 		ReportBlackWheels();
 		SetVelocity(m_Car, "0 6 0");
 		SetVelocity(m_Bare, "0 6 0");
@@ -259,6 +262,82 @@ class SUGTestRunner
 			else
 				Print("SUGTEST: rhd " + tag + " " + con[k] + " MISSING");
 		}
+	}
+
+	// ---- get-in cursor probe (docs/reports/seatfix.md) ------------------------------------------------------------
+	// The action cursor ray (ActionTargets: DayZPhysics.RaycastRVProxy, RaycastRVParams default type ObjIntersectView =
+	// View Geometry, flags CollisionFlags.ALLOBJECTS) from 1.6 m above each seat_con_* point to 0.1 m above crew seat k.
+	// ActionGetInTransport.ActionCondition needs CrewPositionIndex(hit component) == k. Before the seatfix every Forester ray
+	// hit the body box (crew -1, name dmgzone_chassis/body; in game the cursor showed "Chassis" and no "Get in").
+	// Expect: "seatray LHD|RHD seat k ... crew k ... OK" for k = 0..3; SEDAN = vanilla reference. Only hits on the car itself
+	// count (door proxies are separate objects: "first" names the nearest object overall, a closed door is fine there).
+	// APIs: DayZPhysics.RaycastRVProxy, RaycastRVParams, RaycastRVResult (dayzphysics.c), Transport.CrewSize/CrewTransform/
+	// CrewPositionIndex (transport.c), Object.GetActionComponentName/MemoryPointExists/GetMemoryPointPos/ModelToWorld (object.c).
+	void SeatRayProbe(CarScript c, string tag)
+	{
+		if (!c)
+			return;
+		array<string> rayCon = {"seat_con_1_1", "seat_con_2_1", "seat_con_1_2", "seat_con_2_2"};
+		vector cm[4];
+		vector rayFrom;
+		vector rayTo;
+		vector rayDir;
+		float rayLen;
+		int rayOk = 0;
+		int seatCount = c.CrewSize();
+		if (seatCount > 4)
+			seatCount = 4;
+		for (int k = 0; k < seatCount; k++)
+		{
+			c.CrewTransform(k, cm);
+			vector seatPos = cm[3];
+			rayTo = c.ModelToWorld(seatPos + "0 0.1 0");
+			if (c.MemoryPointExists(rayCon[k]))
+				rayFrom = c.ModelToWorld(c.GetMemoryPointPos(rayCon[k]) + "0 1.6 0");
+			else
+				rayFrom = c.ModelToWorld(Vector(seatPos[0] * 3.0, 1.6, seatPos[2]));
+			rayDir = rayTo - rayFrom;
+			rayLen = rayDir.Normalize();
+			RaycastRVParams rp = new RaycastRVParams(rayFrom, rayFrom + rayDir * (rayLen + 0.5), null);
+			rp.flags = CollisionFlags.ALLOBJECTS;
+			array<ref RaycastRVResult> rr = new array<ref RaycastRVResult>();
+			DayZPhysics.RaycastRVProxy(rp, rr);
+			float carDist = 1000;
+			int carComp = -1;
+			float firstDist = 1000;
+			string firstType = "none";
+			foreach (RaycastRVResult res : rr)
+			{
+				if (!res.obj)
+					continue;
+				float d = vector.Distance(rayFrom, res.pos);
+				if (d < firstDist)
+				{
+					firstDist = d;
+					firstType = res.obj.GetType();
+				}
+				if (res.obj == c && d < carDist)
+				{
+					carDist = d;
+					carComp = res.component;
+				}
+			}
+			int crewIdx = -1;
+			string compName = "";
+			if (carComp >= 0)
+			{
+				crewIdx = c.CrewPositionIndex(carComp);
+				compName = c.GetActionComponentName(carComp, "view");
+			}
+			string verdict = "FAIL";
+			if (crewIdx == k)
+			{
+				verdict = "OK";
+				rayOk++;
+			}
+			Print("SUGTEST: seatray " + tag + " seat " + k + " comp " + carComp + " crew " + crewIdx + " name '" + compName + "' dist " + carDist + " | first " + firstType + " " + firstDist + " | hits " + rr.Count() + " -> " + verdict);
+		}
+		Print("SUGTEST: seatray " + tag + " RESULT " + rayOk + " of " + seatCount + " seats reachable by the get-in cursor ray");
 	}
 
 	// Clean suspension test on the bare car (no wheels, so no wheel simulation overwrites the phase):
