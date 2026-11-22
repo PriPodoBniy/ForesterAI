@@ -345,6 +345,19 @@ if 'descriptionShort=' not in final['SUG_Forester_Wheel_Ruined']:
     final['SUG_Forester_Wheel_Ruined'] = re.sub(r'(\n(\t+)displayName="\$STR_SUG_Forester_Wheel_Ruined0";)',
                                                 r'\1\n\2descriptionShort="$STR_SUG_Forester_Wheel_Ruined1";',
                                                 final['SUG_Forester_Wheel_Ruined'], count=1)
+# Admin-console spawning (forester/config-05): every loose part states its own
+# weight / itemSize / itemBehaviour / physLayer, as the working Land Rover mod does (its wheel: weight 15000, itemSize {6,6}; door: 15000,
+# {10,10}; both itemBehaviour=0, physLayer="item_large"), instead of relying on the inherited CarWheel/CarDoor values. Hood and tailgate
+# already carry them. The ruined wheel is lighter (10 kg like the Land Rover ruined wheel); the Black wheels inherit from these.
+def _item_props(body, props):
+    return re.sub(r'(\n\t\tmodel="[^"]*";)', lambda m: m.group(1) + props, body, count=1)
+
+
+_WHEEL_PROPS = '\n\t\tweight=%d;\n\t\titemSize[]={6,6};\n\t\titemBehaviour=0;\n\t\tphysLayer="item_large";'
+_DOOR_PROPS = '\n\t\tweight=15000;\n\t\titemSize[]={10,10};\n\t\titemBehaviour=0;\n\t\tphysLayer="item_large";'
+final['SUG_Forester_Wheel'] = _item_props(final['SUG_Forester_Wheel'], _WHEEL_PROPS % 15000)
+final['SUG_Forester_Wheel_Ruined'] = _item_props(final['SUG_Forester_Wheel_Ruined'], _WHEEL_PROPS % 10000)
+final['SUG_Forester_Door_1_1'] = _item_props(final['SUG_Forester_Door_1_1'], _DOOR_PROPS)
 veh = veh.replace('frontReflectorMatOff="SUG_Forester\\data\\forester_paint.rvmat"', 'frontReflectorMatOff="SUG_Forester\\data\\forester_lights.rvmat"')
 for _st in ('On', 'Off'):      # reverse lamps: own (clear / white) materials, not the red tail-light ones
     _o = 'ReverseReflectorMat%s="SUG_Forester\\data\\forester_taillights%s.rvmat"' % (_st, '_e' if _st == 'On' else '')
@@ -360,6 +373,7 @@ STRTAB = {
 ITEMS = {'SUG_Forester_Wheel': ('Forester Wheel', 'Колесо Forester', 'A wheel with tyre for the Subaru Forester.', 'Колесо с шиной для Subaru Forester.'),
          'SUG_Forester_Wheel_Ruined': ('Forester Wheel (ruined)', 'Колесо Forester (убито)', 'A ruined wheel.', 'Убитое колесо.'),
          'SUG_Forester_Wheel_Black': ('Forester Wheel (black)', 'Колесо Forester (чёрное)', 'A wheel with tyre and a gloss-black alloy rim for the Subaru Forester.', 'Колесо с шиной и чёрным литым диском для Subaru Forester.'),
+         'SUG_Forester_Wheel_Black_Ruined': ('Forester Wheel (black, ruined)', 'Колесо Forester (чёрное, убито)', 'A ruined wheel with a black rim.', 'Убитое колесо с чёрным диском.'),
          'SUG_Forester_Door_1_1': ('Forester Driver Door', 'Левая передняя дверь Forester', 'Front left door of the Forester.', 'Левая передняя дверь Forester.'),
          'SUG_Forester_Door_2_1': ('Forester Co-Driver Door', 'Правая передняя дверь Forester', 'Front right door of the Forester.', 'Правая передняя дверь Forester.'),
          'SUG_Forester_Door_1_2': ('Forester Rear Left Door', 'Левая задняя дверь Forester', 'Rear left door of the Forester.', 'Левая задняя дверь Forester.'),
@@ -405,7 +419,7 @@ class CfgPatches
 {
 	class SUG_Forester
 	{
-		units[]={"SUG_Forester"};
+		units[]={"SUG_Forester","SUG_Forester_Wheel","SUG_Forester_Wheel_Ruined","SUG_Forester_Wheel_Black","SUG_Forester_Wheel_Black_Ruined","SUG_Forester_Door_1_1","SUG_Forester_Door_2_1","SUG_Forester_Door_1_2","SUG_Forester_Door_2_2","SUG_Forester_Hood","SUG_Forester_Trunk"};
 		weapons[]={};
 		requiredVersion=0.1;
 		requiredAddons[]={"DZ_Data","DZ_Scripts","DZ_Vehicles_Wheeled","DZ_Vehicles_Parts"};
@@ -572,6 +586,8 @@ BLACK_WHEEL = '''	class SUG_Forester_Wheel_Black: SUG_Forester_Wheel
 	class SUG_Forester_Wheel_Black_Ruined: SUG_Forester_Wheel_Ruined
 	{
 		scope=2;
+		displayName="$STR_SUG_Forester_Wheel_Black_Ruined0";
+		descriptionShort="$STR_SUG_Forester_Wheel_Black_Ruined1";
 	};
 '''
 # CarWheelType::SetReplacementTypes looks up '<wheel class>_Ruined' for every wheel type; without
@@ -868,10 +884,12 @@ class CfgModels
 				angle1=-1.2217;
 			};
 			// Dashboard needles (selections dial_* and memory axes dial_*_axis come from build_assets.py block 10c).
-			// Each axis points TOWARD THE DRIVER (from the dial face, 1 cm toward the driver), so a positive angle turns the
-			// needle CLOCKWISE as the driver sees it ON PAPER, but the owner saw the needles run the other way in DayZDiag 1.30, so the engine sign is reversed and the angles are NEGATED (rpm/speed -270 deg, coolant -90, fuel +90 = clockwise in game). angle0=0 is the rest position = zero of each scale on the dial texture.
-			// To flip a needle again, negate its angle1 (here and nowhere else: the RHD model.cfg
-			// is generated from this same template).
+			// Each axis points TOWARD THE DRIVER (1 cm from the dial face), so a POSITIVE angle turns the needle CLOCKWISE as the driver sees it
+			// (same axis direction and sign as the working Land Rover Defender mod: IndicatorSpeed angle1=+4.97). Scales on the texture run clockwise from
+			// the bottom-left zero: rpm/speed +270 deg, coolant +90, fuel -90 (E bottom-right -> F up the right side). History: the sign was flipped once
+			// to negative after a report; the owner then saw the needles run counter-clockwise (down through 6 o'clock), so the original positive signs
+			// are back (docs/reports/needles.md section 2). To flip a needle again negate its angle1 here and nowhere else:
+			// the RHD model.cfg is generated from this same template.
 			class IndicatorRPM
 			{
 				type="rotation";
@@ -882,7 +900,7 @@ class CfgModels
 				minValue=0;
 				maxValue=1;
 				angle0=0;
-				angle1=-4.7124;
+				angle1=4.7124;
 			};
 			class IndicatorSpeed: IndicatorRPM
 			{
@@ -898,14 +916,14 @@ class CfgModels
 				axis="dial_temp_axis";
 				// coolant = fluid LEVEL (1.0 full / cold engine in test run 1), not temperature: full radiator stands mid-scale
 				maxValue=2;
-				angle1=-1.5708;
+				angle1=1.5708;
 			};
 			class IndicatorFuel: IndicatorRPM
 			{
 				source="fuel";
 				selection="dial_fuel";
 				axis="dial_fuel_axis";
-				angle1=1.5708;
+				angle1=-1.5708;
 			};
 			// Steering wheel (points audit 7.2): selection drivewheel (build_assets.py block 10d) and memory axis drivewheel_axis,
 			// same animation as Land Rover model.cfg:172-183 / TrailTester :206-216. The axis points toward the dashboard.

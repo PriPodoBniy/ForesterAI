@@ -3,7 +3,7 @@ class CfgPatches
 {
 	class SUG_Forester
 	{
-		units[]={"SUG_Forester"};
+		units[]={"SUG_Forester","SUG_Forester_Wheel","SUG_Forester_Wheel_Ruined","SUG_Forester_Wheel_Black","SUG_Forester_Wheel_Black_Ruined","SUG_Forester_Door_1_1","SUG_Forester_Door_2_1","SUG_Forester_Door_1_2","SUG_Forester_Door_2_2","SUG_Forester_Hood","SUG_Forester_Trunk"};
 		weapons[]={};
 		requiredVersion=0.1;
 		requiredAddons[]={"DZ_Data","DZ_Scripts","DZ_Vehicles_Wheeled","DZ_Vehicles_Parts"};
@@ -233,6 +233,10 @@ class CfgVehicles
 		displayName="$STR_SUG_Forester_Wheel0";
 		descriptionShort="$STR_SUG_Forester_Wheel1";
 		model="\SUG_Forester\vehicles\forester_wheel.p3d";
+		weight=15000;
+		itemSize[]={6,6};
+		itemBehaviour=0;
+		physLayer="item_large";
 		inventorySlot[]=
 		{
 			"SUGForester_Wheel_1_1",
@@ -258,6 +262,10 @@ class CfgVehicles
 		displayName="$STR_SUG_Forester_Wheel_Ruined0";
 		descriptionShort="$STR_SUG_Forester_Wheel_Ruined1";
 		model="\SUG_Forester\vehicles\forester_wheel_destroyed.p3d";
+		weight=10000;
+		itemSize[]={6,6};
+		itemBehaviour=0;
+		physLayer="item_large";
 		radius=0.2462;
 		width=0.2257;
 		tyreType=0;
@@ -278,6 +286,8 @@ class CfgVehicles
 	class SUG_Forester_Wheel_Black_Ruined: SUG_Forester_Wheel_Ruined
 	{
 		scope=2;
+		displayName="$STR_SUG_Forester_Wheel_Black_Ruined0";
+		descriptionShort="$STR_SUG_Forester_Wheel_Black_Ruined1";
 	};
 	class SUG_Forester_Door_1_1: CarDoor
 	{
@@ -285,6 +295,10 @@ class CfgVehicles
 		displayName="$STR_SUG_Forester_Door_1_10";
 		descriptionShort="$STR_SUG_Forester_Door_1_11";
 		model="\SUG_Forester\vehicles\forester_door_1_1.p3d";
+		weight=15000;
+		itemSize[]={10,10};
+		itemBehaviour=0;
+		physLayer="item_large";
 		inventorySlot[]=
 		{
 			"SUGForester_DriverDoors"
