@@ -1,4 +1,4 @@
-# Signs every PBO in @SUG_Forester\Addons and puts the public .bikey into @SUG_Forester\Keys.
+# Signs every PBO in @SUG_Forester\Addons (SUG_Forester, SUG_Forester_Sounds, SUG_Forester_RHD: one mod, one key) and puts the public .bikey into @SUG_Forester\Keys.
 # Runs on Windows with DayZ Tools installed. NOT tested by the author of this script (written without access to Windows):
 # check the DsUtils path on your machine first.
 #

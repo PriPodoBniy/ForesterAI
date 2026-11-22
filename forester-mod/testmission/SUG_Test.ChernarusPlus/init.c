@@ -10,7 +10,7 @@ class SUGTestRunner
 	CarScript m_Black;	// SUG_Forester on the black-rim wheels (SUG_Forester_Wheel_Black), for a side-by-side look
 	CarScript m_NivaFull;
 	CarScript m_Sedan;	// vanilla CivilianSedan, reference for the forward-direction check
-	CarScript m_Rhd;	// SUG_Forester_RHD (right-hand-drive add-on), only when @SUG_Forester_RHD is loaded
+	CarScript m_Rhd;	// SUG_Forester_RHD (right-hand-drive PBO), only when SUG_Forester_RHD.pbo is in @SUG_Forester\Addons
 
 	void Start()
 	{
@@ -44,7 +44,7 @@ class SUGTestRunner
 		}
 		else
 		{
-			Print("SUGTEST: rhd add-on not loaded (no CfgVehicles SUG_Forester_RHD)");
+			Print("SUGTEST: rhd PBO not loaded (no CfgVehicles SUG_Forester_RHD: SUG_Forester_RHD.pbo missing from @SUG_Forester\Addons)");
 		}
 		if (Class.CastTo(m_Car, o))
 		{

@@ -35,7 +35,7 @@ void main()
 	vector p = SUGPlay_Pos();
 
 	SUGPlay_SpawnCar("SUG_Forester", p + "0 0 8", 180);
-	if (GetGame().ConfigIsExisting("CfgVehicles SUG_Forester_RHD"))
+	if (GetGame().ConfigIsExisting("CfgVehicles SUG_Forester_RHD"))	// SUG_Forester_RHD.pbo, same mod folder
 		SUGPlay_SpawnCar("SUG_Forester_RHD", p + "5 0 8", 180);
 
 	PlayerBase player;
