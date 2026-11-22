@@ -87,6 +87,11 @@
   'SUG_Forester_Wheel_Black_Ruined'`, а тестовая миссия ловила `Virtual Machine Exception` (`init.c:36`) при навеске чёрных
   колёс. Класс есть и в `config.cpp`, и в шаблоне `build_config.py`. **[игра: автотест]** на ПК владельца (набор 6): обе ошибки
   ушли, прогон доходит до `SUGTEST: DONE`, `blackwheel attached 4 of 4`.
+- **В машину снова нельзя было сесть** (владелец в игре: на сиденье только «[+] ШАССИ»). Курсор действий бьёт по View Geometry,
+  а коробки сидений там были внутри коробок кузова. В View Geometry салон открыт (Geometry и Fire Geometry не тронуты), откат
+  `SUG_OLD_SEATVIEW=1`, офлайн `scripts/seat_ray_check.py` 80/80, проба `SUGTEST: seatray`; `docs/reports/seatfix.md`. [офлайн]
+- **Стрелки приборов шли в обратную сторону** (владелец в игре): знак `angle1` у всех четырёх перевёрнут, LHD и RHD;
+  `docs/reports/needles.md`. [офлайн]
 - `check_mod.py`: проверка текстур и материалов, прописанных внутри всех p3d (rvmat обязан быть, PAA или PNG в `textures-src`).
 - `check_mod.py`: PAA, у которого в репе есть только PNG в `textures-src`, — предупреждение, а не ошибка (его делает
   `convert_textures.ps1` перед сборкой). `seethrough_check.py --render`: виды `outside_front_track` / `outside_rear_track`.

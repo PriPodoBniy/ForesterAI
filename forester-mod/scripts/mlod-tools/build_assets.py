@@ -1088,6 +1088,36 @@ VG = copy.deepcopy(GEO); VG.res = 6e15
 FG = copy.deepcopy(GEO); FG.res = 7e15
 for _L in (VG, FG):   # mass belongs to the Geometry LOD only (a second #Mass# makes binarize drop it)
     _L.tags = [t for t in _L.tags if t[1] != '#Mass#']
+# seatfix (docs/reports/seatfix.md): the action cursor ray tests the View Geometry (actiontargets.c: RaycastRVParams default
+# type = ObjIntersectView, dayzphysics.c), and ActionGetInTransport takes the crew seat from the HIT component
+# (actiongetintransport.c: CrewPositionIndex(target.GetComponentIndex())). The seat_* boxes sat completely INSIDE the lower
+# body box (dmgZone_chassis, up to 1.0 m) and under the cabin box ('body', 0.94..1.42 m), so the ray always hit the body
+# first: cursor "Chassis", no "Get in". View Geometry only (Geometry = collision/mass and Fire Geometry = bullets untouched):
+# the lower body box top goes down to the bottom of the seat boxes, the cabin box shrinks to the roof band (bottom = roof box
+# bottom), so the cabin is open for the ray as in the TrailTester / Land Rover View Geometry. Same points, faces, components
+# and selections; only y of the 4 top points of the lower box and the 4 bottom points of the cabin box moves (the source boxes
+# are hand-made, not axis-aligned: the 4 points of a face differ in y, so they are picked by rank and must form one face).
+# Rollback: SUG_OLD_SEATVIEW=1.
+if os.environ.get('SUG_OLD_SEATVIEW') != '1':
+    _chs = set(mlod.sel_points(VG, 'dmgZone_chassis'))
+    _cab = [i for i in mlod.sel_points(VG, 'body') if i not in _chs]
+    _seat_y0 = min(VG.pts[i][1] for s in SEATS for i in mlod.sel_points(VG, s))
+    _roof_y0 = min(VG.pts[i][1] for i in mlod.sel_points(VG, 'dmgZone_roof'))
+    assert len(_chs) == 8 and len(_cab) == 8, (len(_chs), len(_cab))
+    _ch_top = sorted(_chs, key=lambda i: -VG.pts[i][1])[:4]
+    _cb_bot = sorted(_cab, key=lambda i: VG.pts[i][1])[:4]
+    _quads = [set(v[0] for v in f['verts'][:f['nv']]) for f in VG.faces]
+    assert set(_ch_top) in _quads and set(_cb_bot) in _quads, 'seatfix: top/bottom points are not one face'
+    _old = (min(VG.pts[i][1] for i in _ch_top), max(VG.pts[i][1] for i in _ch_top),
+            min(VG.pts[i][1] for i in _cb_bot), max(VG.pts[i][1] for i in _cb_bot))
+    assert max(VG.pts[i][1] for i in _chs if i not in _ch_top) < _seat_y0 < _old[0], (_seat_y0, _old)
+    assert _old[3] < _roof_y0 < min(VG.pts[i][1] for i in _cab if i not in _cb_bot), (_roof_y0, _old)
+    for i in _ch_top:
+        VG.pts[i][1] = _seat_y0
+    for i in _cb_bot:
+        VG.pts[i][1] = _roof_y0
+    log.append('seatfix: View Geometry lower body box top y %.3f..%.3f -> %.3f (seat box bottom), cabin box bottom y %.3f..%.3f'
+               ' -> %.3f (roof box bottom)' % (_old[0], _old[1], _seat_y0, _old[2], _old[3], _roof_y0))
 # view / fire geometry contain the attachment / seat proxies (the engine looks them up by selection name there)
 def add_geom_proxies(L):
     for k, pos in WHEELS.items():
