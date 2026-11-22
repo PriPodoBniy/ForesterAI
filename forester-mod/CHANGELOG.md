@@ -82,6 +82,11 @@
   `forester_wheel_black.p3d` (та же сетка, у диска и гаек материал `forester_rim_black`), текстуры `forester_rim_black_co/_smdi`
   (`texgen.py`, новый ключ `--wheels-only`), прокси в `CfgNonAIVehicles`, строки, `types.xml`/`cfgspawnabletypes` в
   `server-snippets`. В тестовой миссии третий Forester на чёрных колёсах + строка `SUGTEST: blackwheel`.
+  Добавлен класс `SUG_Forester_Wheel_Black_Ruined` (наследник `SUG_Forester_Wheel_Ruined`, ветка `forester/black-wheel-ruined`).
+  Без него `CarWheelType::SetReplacementTypes` писал в RPT `No config class entry for wheel entity
+  'SUG_Forester_Wheel_Black_Ruined'`, а тестовая миссия ловила `Virtual Machine Exception` (`init.c:36`) при навеске чёрных
+  колёс. Класс есть и в `config.cpp`, и в шаблоне `build_config.py`. **[игра: автотест]** на ПК владельца (набор 6): обе ошибки
+  ушли, прогон доходит до `SUGTEST: DONE`, `blackwheel attached 4 of 4`.
 - `check_mod.py`: проверка текстур и материалов, прописанных внутри всех p3d (rvmat обязан быть, PAA или PNG в `textures-src`).
 - `check_mod.py`: PAA, у которого в репе есть только PNG в `textures-src`, — предупреждение, а не ошибка (его делает
   `convert_textures.ps1` перед сборкой). `seethrough_check.py --render`: виды `outside_front_track` / `outside_rear_track`.
