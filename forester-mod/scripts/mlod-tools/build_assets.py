@@ -48,18 +48,21 @@ WHEEL_MASS = 20.0          # kg in the wheel item's Geometry LOD (both reference
 WHEEL_CY = -1.103          # wheel centre height in model space (before lift)
 WHEEL_X_SRC = 1.228      # where the FBX wheel sits in the source scene (x of its centre); the mesh is placed from here
 # Wider track (owner, after kit 4: "wheels closer to the arches, outward, but not sticking out"), split front/rear after the
-# review (docs/reports/review-wheels.md). Measured on the built model (scaled): tyre outer face |x| 0.799, arch lip outer skin
-# above the wheel 0.857-0.871 (+x side; the -x side is 1.4 cm wider because the body's symmetry plane is x = -0.0071): the
-# tyre sat 6-8 cm inside the lip. REAR: +0.068 pre-scale = +3.8 cm per side -> tyre outer face 0.837, 2.6 cm inside the
-# tightest lip point. FRONT: only +0.0358 pre-scale = +2.0 cm (0.020 m / 0.558591 model scale), because the steered front
-# wheel (maxSteeringAngle 30) swings the tread edge 0.177 m outward and with +3.8 cm it stuck out past the lip skin by
-# 64.7 mm above 0.25 m over the axle (26.7 mm before the widening). Front track 1.372 -> 1.412 m, rear 1.372 -> 1.448 m
-# (real SF5: 1.465 front / 1.445 rear). The hub kit (disc, caliper, knuckle, strut), memory points, geometry hub boxes and
-# proxies follow the wheel centre (all read WHEELS).
-# Rollback: SUG_OLD_TRACK=1 (byte-identical to the build before the widening).
+# review (docs/reports/review-wheels.md), then front back to the full shift (owner decision: a steered front tyre that sticks
+# out of the arch is accepted). Measured on the built model (scaled): tyre outer face |x| 0.799, arch lip outer skin above the
+# wheel 0.857-0.871 (+x side; the -x side is 1.4 cm wider): the tyre sat 6-8 cm inside the lip. All four wheels +0.068
+# pre-scale = +3.8 cm per side (front was +0.0358 = +2.0 cm for a while: with +3.8 cm the steered tyre, maxSteeringAngle 30,
+# sticks out past the lip skin by 64.7 mm above 0.25 m over the axle). Front and rear track 1.448 m (real SF5: 1.465 front /
+# 1.445 rear). The hub kit (disc, caliper, knuckle, strut), memory points, geometry hub boxes and proxies follow the wheel
+# centre (all read WHEELS).
+# Body axis: the source body is off-centre, its paint symmetry plane is x = -0.0127 (pre-scale; 7 mm in game units, the 1.4 cm
+# left/right gap asymmetry of the old build). The wheels are centred on that plane: x = BODY_AXIS_X +- WHEEL_X.
+# Rollback: SUG_OLD_TRACK=1 (byte-identical to the build before the widening), SUG_OLD_AXIS=1 (wheels about x = 0).
 OLD_TRACK = os.environ.get('SUG_OLD_TRACK') == '1'
+OLD_AXIS = os.environ.get('SUG_OLD_AXIS') == '1'
+BODY_AXIS_X = 0.0 if OLD_AXIS else -0.0127
 WHEEL_X_OUT_R = 0.0 if OLD_TRACK else 0.068      # rear shift, pre-scale units (3.8 cm real)
-WHEEL_X_OUT_F = 0.0 if OLD_TRACK else 0.0358     # front shift, pre-scale units (2.0 cm real = 0.020 / 0.558591)
+WHEEL_X_OUT_F = 0.0 if OLD_TRACK else 0.068      # front shift, pre-scale units (3.8 cm real; was 0.0358 = 2.0 cm)
 WHEEL_X_F = WHEEL_X_SRC + WHEEL_X_OUT_F
 WHEEL_X_R = WHEEL_X_SRC + WHEEL_X_OUT_R
 WHEEL_Z_F, WHEEL_Z_R = 0.10, 4.62
@@ -402,8 +405,8 @@ if RHD:
                % (RHD_C, min(_px), max(_px), [round(v, 4) for v in drv], [round(v, 4) for v in rhd_mx(drv)],
                   [round(v, 4) for v in codriver_pos], [round(v, 4) for v in rhd_mx(codriver_pos)]))
     drv, codriver_pos = rhd_mx(drv), rhd_mx(codriver_pos)
-WHEELS = {'wheel_1_1': (WHEEL_X_F, WHEEL_CY, WHEEL_Z_F), 'wheel_2_1': (-WHEEL_X_F, WHEEL_CY, WHEEL_Z_F),
-          'wheel_1_2': (WHEEL_X_R, WHEEL_CY, WHEEL_Z_R), 'wheel_2_2': (-WHEEL_X_R, WHEEL_CY, WHEEL_Z_R)}
+WHEELS = {'wheel_1_1': (BODY_AXIS_X + WHEEL_X_F, WHEEL_CY, WHEEL_Z_F), 'wheel_2_1': (BODY_AXIS_X - WHEEL_X_F, WHEEL_CY, WHEEL_Z_F),
+          'wheel_1_2': (BODY_AXIS_X + WHEEL_X_R, WHEEL_CY, WHEEL_Z_R), 'wheel_2_2': (BODY_AXIS_X - WHEEL_X_R, WHEEL_CY, WHEEL_Z_R)}
 NIVA_WHEELS = os.environ.get('NIVA_WHEELS') == '1'
 SLOT_WHEEL = {k: ('NivaWheel_' if NIVA_WHEELS else 'SUGForester_Wheel_') + k[-3:] for k in ('wheel_1_1', 'wheel_2_1', 'wheel_1_2', 'wheel_2_2')}
 WHEEL_PROXY = '\\dz\\vehicles\\wheeled\\offroadhatchback\\proxy\\nivawheel' if NIVA_WHEELS else '\\SUG_Forester\\vehicles\\forester_wheel'
@@ -1880,7 +1883,7 @@ build_wheel('forester_wheel_black.p3d', rim='forester_rim_black')
 # ==================================================================== 12. REAL SIZE: one uniform scale of every written model
 # (scale workstream, step 3; constants SCALE / TYRE_R_REAL / DOOR_* at the top). Every point of every LOD is multiplied by
 # SCALE about the model's own origin: the body about (0, 0, 0) = ground under the wheelbase midpoint, symmetric to the
-# WHEELS (x = +-WHEEL_X_F / +-WHEEL_X_R, the front and rear tracks differ since the split), so the paint symmetry plane x = -0.0127 becomes -0.0071 (the RHD mirror plane follows, rhd_check
+# WHEELS (x = BODY_AXIS_X +- WHEEL_X_F / WHEEL_X_R, centred on the paint symmetry plane x = -0.0127, which becomes -0.0071 (the RHD mirror plane follows, rhd_check
 # recovers it from the data); items (doors, hood, trunk, wheels) about their own origin, which is where their proxies sit.
 # Normals are unchanged (uniform scale), #Mass# is kg per point (unchanged; the centre of mass scales with the points).
 # Three things keep ABSOLUTE sizes (their scaled length would mean something else):
