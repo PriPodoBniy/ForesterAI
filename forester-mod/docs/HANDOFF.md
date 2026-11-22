@@ -175,6 +175,43 @@
   3. Карта двери (обивка) и карта багажника — сделать (сейчас дверь изнутри плоская серая).
   Остальное владелец не проверил (первый запуск был без интерфейса).
 
+## 5з. Остановлено по просьбе владельца (вс 22.11, вечер) — продолжать локально на ПК
+Ветка работы: `forester/black-wheel-ruined` (запушена). В ней уже:
+- **Посадка** (`forester/seatfix`, смержено, `docs/reports/seatfix.md`): курсор действий бьёт лучом по View Geometry
+  (`actiontargets.c`, `RaycastRVParams` по умолчанию `ObjIntersectView`), сиденье берётся из компонента попадания
+  (`actiongetintransport.c`, `CrewPositionIndex`). Коробки сидений были внутри коробок кузова → в игре только «[+] ШАССИ».
+  В View Geometry опущен верх нижней коробки до низа сидений и поднят низ салонной коробки к крыше; Geometry и Fire Geometry
+  не тронуты. Откат `SUG_OLD_SEATVIEW=1`. Офлайн-проверка `scripts/seat_ray_check.py`: 80/80 лучей LHD и RHD (было 0/80).
+  В автотесте новая проба `SUGTEST: seatray ...` (ещё ни разу не компилировалась в игре). **Проверить в игре:** «Сесть» на всех
+  4 местах обеих машин при открытой двери, и нет «Сесть» при закрытой.
+- **Стрелки приборов** (`forester/needles`, смержено, `docs/reports/needles.md`): знак `angle1` у всех четырёх стрелок
+  перевёрнут (rpm/speed −4.7124, coolant −1.5708, fuel +1.5708) в `model.cfg` LHD и RHD и в шаблоне `build_config.py`.
+  **Проверить в игре:** стрелки идут по часовой от нуля шкалы; если опять наоборот — снова сменить знак в тех трёх местах.
+  Тот же «бумажный» знак у руля `drivewheel`, дверей, капота, вращения колёс — смотреть заодно.
+
+Не доделано, лежит отдельными ветками (запушены, НЕ смержены, не собирались и не проверялись):
+- **`forester/visual-2`**, коммит WIP: мотор меньше (новый `mlod-tools/engine_build.py`), заглушки боков торпеды, карта
+  багажника; правки в `build_assets.py`, `interior_build.py`, `doorcard_layout.py`, `texgen.py`, `seethrough_check.py`.
+  Агента остановили на середине (дописывал ветки `texgen.py` под новые тайлы). Карты дверей владелец в игре видит — их не трогать.
+  Доделать: дописать, пересобрать модели LHD и `--rhd`, рендеры, три проверки, байт-в-байт, отчёт `docs/reports/visual-2.md`.
+  Его `forester.p3d` будет конфликтовать с seatfix: после мержа пересобрать модели из общего `build_assets.py`.
+- **`forester/onemod`**, коммит WIP: один мод `@SUG_Forester`, в `Addons` все три PBO (основной, звуки, RHD), `-mod` одной
+  папкой; правки `run_cycle.ps1`, `play_local.ps1`, `make_test_kit.py`, `sign_release.ps1`, `TESTING.md`, `LOCAL_RUN.md`,
+  release, server-snippets, RHD-конфиг/скрипт. Правило: без `SUG_Forester_Sounds.pbo` RHD-PBO в Addons не класть (требует его).
+  Доделать: проверить дифф, `run_cycle.ps1 -BuildOnly -SkipAssets -SkipConfig` → в zip одна папка с тремя PBO, три проверки.
+
+Как продолжить на ПК (папка `D:\ForesterAI`, слабый ПК — тяжёлое по одному, DayZ не запускать без просьбы владельца):
+```
+git -c credential.helper= -c "credential.helper=!gh auth git-credential" fetch origin
+git switch forester/black-wheel-ruined
+git pull
+powershell -NoProfile -ExecutionPolicy Bypass -File forester-mod\scripts\convert_textures.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File forester-mod\scripts\run_cycle.ps1 -BuildOnly -SkipAssets -SkipConfig
+powershell -NoProfile -ExecutionPolicy Bypass -File forester-mod\scripts\play_local.ps1
+```
+Последняя команда — игра: ты пешком, Forester в 8 м перед тобой, RHD справа. Автотест: `run_cycle.ps1 -SkipAssets -SkipConfig`.
+Python на ПК: `D:\Steam\steamapps\common\Blender\5.2\python\bin\python.exe -I`.
+
 ## 6. Открытые задачи
 1. Риски масштаба для прогона 2 (из `model.md`): ход подвески в 1.79 раза меньше при той же жёсткости (может бить в отбой — поток gameplay); стойка в подкрылке и зазор кулак/труба на полной выкрутке ~2 см; нормали колеса из FBX инвертированы (как и раньше); `texgen.py` теперь отказывается печь с уменьшенной модели и нормирует радиус шины (перепечка шины/обода совпала с закоммиченными); `build-0.2/` и `release/` содержат старые PBO.
 2. Аудит точек внедрён (forester/pointsfix, в хабе; `points-audit.md` раздел 10): радиатор/аккумулятор/`carradiator` для долива,
