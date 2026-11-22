@@ -44,7 +44,7 @@ class SUGTestRunner
 		}
 		else
 		{
-			Print("SUGTEST: rhd PBO not loaded (no CfgVehicles SUG_Forester_RHD: SUG_Forester_RHD.pbo missing from @SUG_Forester\Addons)");
+			Print("SUGTEST: rhd PBO not loaded (no CfgVehicles SUG_Forester_RHD: SUG_Forester_RHD.pbo missing from @SUG_Forester/Addons)");
 		}
 		if (Class.CastTo(m_Car, o))
 		{
