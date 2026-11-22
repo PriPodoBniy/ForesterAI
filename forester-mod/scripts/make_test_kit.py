@@ -40,7 +40,7 @@ INCLUDE_FILES = [
     'scripts/sound-tools/check_sounds.py', 'scripts/sound-tools/include_sounds.lst', 'scripts/sound-tools/vanilla_soundsets.txt',
     'scripts/mlod-tools/mlod.py', 'scripts/mlod-tools/build_assets.py', 'scripts/mlod-tools/build_config.py',
     'scripts/mlod-tools/texgen.py', 'scripts/mlod-tools/paint_gloss.py',
-    'scripts/mlod-tools/interior_build.py', 'scripts/mlod-tools/doorcard_layout.py',
+    'scripts/mlod-tools/interior_build.py', 'scripts/mlod-tools/doorcard_layout.py', 'scripts/mlod-tools/engine_build.py',
     'testmod/@SUG_Forester/mod.cpp',
     # right-hand-drive PBO (sources incl. forester_rhd.p3d come with PBO/SUG_Forester_RHD above; it ships inside @SUG_Forester)
     'scripts/rhd_check.py',
