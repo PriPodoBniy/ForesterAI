@@ -12,6 +12,7 @@ BACK_UV = {
     'light_right': (0.508, 0.542, 0.056, 0.122),
 }
 LENS_TEX = '#(argb,8,8,3)color(0.85,0.9,0.95,0.4,CA)'
+GASKET_TEX = '#(argb,8,8,3)color(0.033,0.034,0.037,1,CO)'
 SEAL_TEX = '#(argb,8,8,3)color(0.045,0.046,0.050,1,CO)'
 REFLECTOR_TEX = '#(argb,8,8,3)color(0.46,0.47,0.49,1,CO)'
 SOCKET_TEX = '#(argb,8,8,3)color(0.15,0.16,0.17,1,CO)'
@@ -130,9 +131,29 @@ def _mount_light(lod, lens_sel, proxy_sel, lens_mat, reflector_mat, ray_z, log):
                % (lens_sel, lod.res, len(glass), len(outline), socket_z - zfront, len(builder.faces)))
 
 
+def _shade_gaskets(lod, lift_adjust, material):
+    # Узкие исходные полосы вдоль стекла. На атласе краски здесь остались
+    # запечённые блики, которые после снятия прозрачности выглядят белыми зубцами.
+    bands = ((1.164, 1.190), (1.462, 1.494))
+    changed = 0
+    for f in lod.faces:
+        if not f['tex'].endswith('forester_paint_co.paa'):
+            continue
+        ps = _points(lod, f)
+        for low, high in bands:
+            if all(0.65 < abs(x) < 1.5 and low < y - lift_adjust < high and z < -3.21 for x, y, z in ps):
+                f['tex'] = GASKET_TEX
+                f['mat'] = material
+                changed += 1
+                break
+    return changed
+
+
 def build(lod, lights, lens_mat, reflector_mat, ray_z, lift_adjust, log):
     back = {fi for sel, _ in lights for fi in _back_faces(lod, sel, lift_adjust)}
     lod = mlod.subset_lod(lod, [fi for fi in range(len(lod.faces)) if fi not in back])
+    gasket_count = _shade_gaskets(lod, lift_adjust, reflector_mat)
+    log.append('канты фар (LOD %s): %d непрозрачных граней' % (lod.res, gasket_count))
     for lens_sel, proxy_sel in lights:
         _mount_light(lod, lens_sel, proxy_sel, lens_mat, reflector_mat, ray_z, log)
     return lod

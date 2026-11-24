@@ -1949,7 +1949,7 @@ log.append('axis drivewheel_axis (Memory LOD): (%.4f, %.4f, %.4f) -> (%.4f, %.4f
 # only paint/glass faces, which RHD does not touch, and fixed positions). Pre-scale units, final frame.
 if INTERIOR:
     for _L in (lods[0], lods[1]):
-        _fl = [i for i, f in enumerate(_L.faces) if f['tex'] in (MATS['Paint'][0], MATS['Windows'][0])]
+        _fl = [i for i, f in enumerate(_L.faces) if f['tex'] in (MATS['Paint'][0], MATS['Windows'][0], HB.GASKET_TEX)]
         _n0 = len(_L.faces)
         _tw = IB.flip_faces(_L, _fl)
         log.append('I2 body inner shell (LOD res %s): %d reversed twins of paint/glass faces (was %d faces)' % (_L.res, len(_tw), _n0))
