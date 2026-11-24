@@ -264,9 +264,12 @@ class SUGTestRunner
 	void ReportRHD()
 	{
 		SeatProbe(m_Car, "LHD");
+		CrewPoseProbe(m_Car, "LHD");
+		CrewPoseProbe(m_Sedan, "SEDAN");
 		if (!m_Rhd)
 			return;
 		SeatProbe(m_Rhd, "RHD");
+		CrewPoseProbe(m_Rhd, "RHD");
 		DirProbe(m_Rhd, "RHD");
 		m_Rhd.SetAnimationPhase("DoorsCoDriver", 1);	// open the RIGHT front door; Finish() prints who can get through
 	}
@@ -290,6 +293,25 @@ class SUGTestRunner
 				Print("SUGTEST: rhd " + tag + " " + con[k] + " " + c.GetMemoryPointPos(con[k]) + " canReachSeatFromDoors(" + seatSel[k] + ") " + c.CanReachSeatFromDoors(seatSel[k], c.ModelToWorld(c.GetMemoryPointPos(con[k])), 1.0));
 			else
 				Print("SUGTEST: rhd " + tag + " " + con[k] + " MISSING");
+		}
+	}
+
+	// [S] Матрица сидящего и точка у двери читаются отдельно через Transport.CrewTransform и CrewEntry.
+	// Это источник данных для разбора выхода RHD и позы задних пассажиров. Автотест не проигрывает анимацию.
+	void CrewPoseProbe(CarScript c, string tag)
+	{
+		if (!c)
+			return;
+
+		for (int seat = 0; seat < c.CrewSize(); seat++)
+		{
+			vector pose[4];
+			vector entryPos;
+			vector entryDir;
+			c.CrewTransform(seat, pose);
+			c.CrewEntry(seat, entryPos, entryDir);
+			Print("SUGTEST: crewpose " + tag + " seat " + seat + " anim " + c.GetSeatAnimationType(seat)
+				+ " root " + pose[3] + " up " + pose[1] + " forward " + pose[2] + " entry " + entryPos + " dir " + entryDir);
 		}
 	}
 

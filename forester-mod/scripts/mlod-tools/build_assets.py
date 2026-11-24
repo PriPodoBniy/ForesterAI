@@ -559,6 +559,20 @@ def add_proxy(L, path, idx, pos, up=(0, 1, 0), dr=(0, 0, 1), sels=()):
         mlod.new_selection(L, s, faces=[f])
 
 
+def add_rear_crew_proxies(L, selections):
+    # У TrailTester с тем же набором анимаций SEDAN задние места используют прокси CivilianSedan.
+    # При реальном масштабе старые точки были на 8 см под обивкой. Поднимаем корень на 16,5 см
+    # и сдвигаем на 2 см назад к спинке. Точки у дверей и коробки действия «Сесть» остаются отдельными.
+    old = os.environ.get('SUG_OLD_REAR_CREW') == '1'
+    path = r'\dz\vehicles\wheeled\proxies\crew_cargo' if old else r'\dz\vehicles\proxies\civiliansedan_cargo'
+    for index, (pos, selection) in enumerate(zip((cargo1_pos, cargo2_pos), selections), start=1):
+        if old:
+            add_proxy(L, path, index + 1, pos, sels=[selection])
+        else:
+            x, y, z = pos
+            add_proxy(L, path, index, (x, y + 0.295, z + 0.036), sels=[selection])
+
+
 RADIATOR_POS = (0.0, -0.55, -0.95)     # pre-translate units; shared by the Visual LOD and View/Fire Geometry proxies
 BATTERY_POS = (-0.75, -0.30, 0.40)
 SPARKPLUG_POS = (0.25, -0.20, -0.20)
@@ -593,8 +607,7 @@ def add_all_proxies(L):
     add_proxy(L, '\\dz\\vehicles\\parts\\replacement_headlight', 2, (-1.078, -0.407, -1.165), up=(0, 0, -1), dr=(0, 1, 0), sels=['Reflector_2_1'])
     add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_driver', 1, drv, sels=['crewdriver'])
     add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_cargo', 1, codriver_pos, sels=['crewcodriver'])
-    add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_cargo', 2, cargo1_pos, sels=['crewcargo1'])
-    add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_cargo', 3, cargo2_pos, sels=['crewcargo2'])
+    add_rear_crew_proxies(L, ('crewcargo1', 'crewcargo2'))
 
 for L in (R0, R1):
     add_all_proxies(L)
@@ -1150,8 +1163,7 @@ def add_geom_proxies(L):
     add_proxy(L, '\\dz\\vehicles\\parts\\battery_car', 1, BATTERY_POS, up=(0, 0.999, -0.035), dr=(1, 0, 0), sels=['battery'])
     add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_driver', 1, drv, sels=['crewDriver'])
     add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_cargo', 1, codriver_pos, sels=['crewCoDriver'])
-    add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_cargo', 2, cargo1_pos, sels=['crewCargo1'])
-    add_proxy(L, '\\dz\\vehicles\\wheeled\\proxies\\crew_cargo', 3, cargo2_pos, sels=['crewCargo2'])
+    add_rear_crew_proxies(L, ('crewCargo1', 'crewCargo2'))
 
 
 import re as _re

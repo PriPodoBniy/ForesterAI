@@ -383,11 +383,19 @@ if not (pb[0] < 0 < mpt(B[mem], 'pos_codriver')[0]):
 for li in range(len(B)):
     L, La = B[li], A[li]
     rows = []
-    for t in L.tags:
-        if t[1].startswith('proxy:') and 'crew_' in t[1]:
-            f = mlod.sel_faces(L, t[1]); fa = mlod.sel_faces(La, t[1])
-            p = L.pts[L.faces[f[0]]['verts'][0][0]]; q = La.pts[La.faces[fa[0]]['verts'][0][0]]
-            rows.append('%s %+.3f->%+.3f' % (t[1].split('\\')[-1], q[0], p[0]))
+    crew_tags = {t[1] for t in L.tags + La.tags
+                 if t[1].startswith('proxy:') and ('crew_' in t[1] or 'civiliansedan_cargo.' in t[1])}
+    for name in sorted(crew_tags):
+        f = mlod.sel_faces(L, name)
+        fa = mlod.sel_faces(La, name)
+        if len(f) != 1 or len(fa) != 1:
+            err('LOD %d: crew proxy %s missing or duplicated in LHD/RHD' % (li, name))
+            continue
+        p = L.pts[L.faces[f[0]]['verts'][0][0]]
+        q = La.pts[La.faces[fa[0]]['verts'][0][0]]
+        if 'civiliansedan_cargo.' in name and p[:3] != q[:3]:
+            err('LOD %d: rear proxy %s differs in LHD/RHD' % (li, name))
+        rows.append('%s %+.3f->%+.3f' % (name.split('\\')[-1], q[0], p[0]))
     for s in ('seat_driver', 'seat_codriver'):
         if mlod.get_tag(L, s):
             ps = [L.pts[i] for i in mlod.sel_points(L, s)]; qs = [La.pts[i] for i in mlod.sel_points(La, s)]
