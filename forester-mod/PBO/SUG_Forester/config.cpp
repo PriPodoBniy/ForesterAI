@@ -333,30 +333,38 @@ class CfgVehicles
 							
 							{
 								0.69999999,
-								{}
+
+								{
+									"SUG_Forester\data\forester_glass.rvmat",
+									"SUG_Forester\data\forester_glass.rvmat"
+								}
 							},
 							
 							{
 								0.5,
-								
+
 								{
 									"SUG_Forester\data\forester_glass.rvmat",
-									"SUG_Forester\data\forester_glass_damage.rvmat"
+									"SUG_Forester\data\forester_glass.rvmat"
 								}
 							},
 							
 							{
 								0.30000001,
-								
+
 								{
-									"SUG_Forester\data\forester_glass_destruct.rvmat",
-									"SUG_Forester\data\forester_glass_destruct.rvmat"
+									"SUG_Forester\data\forester_glass.rvmat",
+									"SUG_Forester\data\forester_glass.rvmat"
 								}
 							},
 							
 							{
 								0,
-								"hidden"
+
+								{
+									"SUG_Forester\data\forester_glass.rvmat",
+									"SUG_Forester\data\forester_glass.rvmat"
+								}
 							}
 						};
 					};
@@ -390,25 +398,25 @@ class CfgVehicles
 							
 							{
 								0.5,
-								
+
 								{
-									"SUG_Forester\data\forester_paint_damage.rvmat"
+									"SUG_Forester\data\forester_paint.rvmat"
 								}
 							},
 							
 							{
 								0.30000001,
-								
+
 								{
-									"SUG_Forester\data\forester_paint_damage.rvmat"
+									"SUG_Forester\data\forester_paint.rvmat"
 								}
 							},
 							
 							{
 								0,
-								
+
 								{
-									"SUG_Forester\data\forester_paint_destruct.rvmat"
+									"SUG_Forester\data\forester_paint.rvmat"
 								}
 							}
 						};
@@ -500,25 +508,25 @@ class CfgVehicles
 						
 						{
 							0.5,
-							
+
 							{
-								"SUG_Forester\data\forester_paint_damage.rvmat"
+								"SUG_Forester\data\forester_paint.rvmat"
 							}
 						},
 						
 						{
 							0.30000001,
-							
+
 							{
-								"SUG_Forester\data\forester_paint_damage.rvmat"
+								"SUG_Forester\data\forester_paint.rvmat"
 							}
 						},
 						
 						{
 							0,
-							
+
 							{
-								"SUG_Forester\data\forester_paint_destruct.rvmat"
+								"SUG_Forester\data\forester_paint.rvmat"
 							}
 						}
 					};
@@ -577,25 +585,25 @@ class CfgVehicles
 						
 						{
 							0.5,
-							
+
 							{
-								"SUG_Forester\data\forester_paint_damage.rvmat"
+								"SUG_Forester\data\forester_paint.rvmat"
 							}
 						},
 						
 						{
 							0.30000001,
-							
+
 							{
-								"SUG_Forester\data\forester_paint_damage.rvmat"
+								"SUG_Forester\data\forester_paint.rvmat"
 							}
 						},
 						
 						{
 							0,
-							
+
 							{
-								"SUG_Forester\data\forester_paint_destruct.rvmat"
+								"SUG_Forester\data\forester_paint.rvmat"
 							}
 						}
 					};
@@ -992,25 +1000,25 @@ class CfgVehicles
 							
 							{
 								0.5,
-								
+
 								{
-									"SUG_Forester\data\forester_chassis_damage.rvmat"
+									"SUG_Forester\data\forester_chassis.rvmat"
 								}
 							},
 							
 							{
 								0.30000001,
-								
+
 								{
-									"SUG_Forester\data\forester_chassis_damage.rvmat"
+									"SUG_Forester\data\forester_chassis.rvmat"
 								}
 							},
 							
 							{
 								0,
-								
+
 								{
-									"SUG_Forester\data\forester_chassis_destruct.rvmat"
+									"SUG_Forester\data\forester_chassis.rvmat"
 								}
 							}
 						};
@@ -1064,35 +1072,49 @@ class CfgVehicles
 							
 							{
 								0.69999999,
-								{}
+
+								{
+									"SUG_Forester\data\forester_lights.rvmat"
+								},
+
+								{
+									"SUG_Forester\data\forester_chassis.rvmat"
+								}
 							},
 							
 							{
 								0.5,
-								
+
 								{
-									"SUG_Forester\data\forester_glass_damage.rvmat"
+									"SUG_Forester\data\forester_lights.rvmat"
 								},
-								
+
 								{
-									"SUG_Forester\data\forester_chassis_damage.rvmat"
+									"SUG_Forester\data\forester_chassis.rvmat"
 								}
 							},
 							
 							{
 								0.30000001,
-								{}
+
+								{
+									"SUG_Forester\data\forester_lights.rvmat"
+								},
+
+								{
+									"SUG_Forester\data\forester_chassis.rvmat"
+								}
 							},
 							
 							{
 								0,
-								
+
 								{
-									"SUG_Forester\data\forester_glass_destruct.rvmat"
+									"SUG_Forester\data\forester_lights.rvmat"
 								},
-								
+
 								{
-									"SUG_Forester\data\forester_chassis_destruct.rvmat"
+									"SUG_Forester\data\forester_chassis.rvmat"
 								}
 							}
 						};
@@ -1203,25 +1225,25 @@ class CfgVehicles
 							
 							{
 								0.5,
-								
+
 								{
-									"SUG_Forester\data\forester_paint_damage.rvmat"
+									"SUG_Forester\data\forester_paint.rvmat"
 								}
 							},
 							
 							{
 								0.30000001,
-								
+
 								{
-									"SUG_Forester\data\forester_paint_damage.rvmat"
+									"SUG_Forester\data\forester_paint.rvmat"
 								}
 							},
 							
 							{
 								0,
-								
+
 								{
-									"SUG_Forester\data\forester_paint_destruct.rvmat"
+									"SUG_Forester\data\forester_paint.rvmat"
 								}
 							}
 						};
@@ -1265,25 +1287,25 @@ class CfgVehicles
 							
 							{
 								0.5,
-								
+
 								{
-									"SUG_Forester\data\forester_paint_damage.rvmat"
+									"SUG_Forester\data\forester_paint.rvmat"
 								}
 							},
 							
 							{
 								0.30000001,
-								
+
 								{
-									"SUG_Forester\data\forester_paint_damage.rvmat"
+									"SUG_Forester\data\forester_paint.rvmat"
 								}
 							},
 							
 							{
 								0,
-								
+
 								{
-									"SUG_Forester\data\forester_paint_destruct.rvmat"
+									"SUG_Forester\data\forester_paint.rvmat"
 								}
 							}
 						};
@@ -1404,30 +1426,38 @@ class CfgVehicles
 							
 							{
 								0.69999999,
-								{}
+
+								{
+									"SUG_Forester\data\forester_glass.rvmat",
+									"SUG_Forester\data\forester_glass.rvmat"
+								}
 							},
 							
 							{
 								0.5,
-								
+
 								{
 									"SUG_Forester\data\forester_glass.rvmat",
-									"SUG_Forester\data\forester_glass_damage.rvmat"
+									"SUG_Forester\data\forester_glass.rvmat"
 								}
 							},
 							
 							{
 								0.30000001,
-								
+
 								{
-									"SUG_Forester\data\forester_glass_destruct.rvmat",
-									"SUG_Forester\data\forester_glass_destruct.rvmat"
+									"SUG_Forester\data\forester_glass.rvmat",
+									"SUG_Forester\data\forester_glass.rvmat"
 								}
 							},
 							
 							{
 								0,
-								"hidden"
+
+								{
+									"SUG_Forester\data\forester_glass.rvmat",
+									"SUG_Forester\data\forester_glass.rvmat"
+								}
 							}
 						};
 					};
@@ -1482,25 +1512,25 @@ class CfgVehicles
 							
 							{
 								0.5,
-								
+
 								{
-									"dz\vehicles\wheeled\offroadhatchback\data\engine_niva_damage.rvmat"
+									"dz\vehicles\wheeled\offroadhatchback\data\engine_niva.rvmat"
 								}
 							},
 							
 							{
 								0.30000001,
-								
+
 								{
-									"dz\vehicles\wheeled\offroadhatchback\data\engine_niva_damage.rvmat"
+									"dz\vehicles\wheeled\offroadhatchback\data\engine_niva.rvmat"
 								}
 							},
 							
 							{
 								0,
-								
+
 								{
-									"dz\vehicles\wheeled\offroadhatchback\data\engine_niva_destruct.rvmat"
+									"dz\vehicles\wheeled\offroadhatchback\data\engine_niva.rvmat"
 								}
 							}
 						};

@@ -78,6 +78,33 @@ def block(src, start_pat):
     return s, e
 
 
+def pristine_health_materials(config):
+    """Повторяет материалы состояния 1 во всех ступенях, сохраняя пороги."""
+    arrays = re.compile(r'^(?P<indent>[ \t]*)healthLevels\[\]\s*=\s*\{(?P<body>.*?)^(?P=indent)\};', re.M | re.S)
+    entries = re.compile(r'^(?P<indent>[ \t]*)\{\s*(?P<health>\d+(?:\.\d+)?)\s*,(?P<materials>.*?)^(?P=indent)\}', re.M | re.S)
+
+    def replace_array(array):
+        body = array['body']
+        pristine = entries.search(body)
+        if pristine is None or pristine['health'] != '1':
+            raise ValueError('healthLevels: не найдена первая ступень с порогом 1')
+
+        materials = re.sub(r'(?m)^[ \t]+$', '', pristine['materials'])
+
+        def replace_entry(entry):
+            if entry['materials'] == pristine['materials']:
+                return entry[0]
+            start = entry.start('materials') - entry.start()
+            end = entry.end('materials') - entry.start()
+            return entry[0][:start] + materials + entry[0][end:]
+
+        start = array.start('body') - array.start()
+        end = array.end('body') - array.start()
+        return array[0][:start] + entries.sub(replace_entry, body) + array[0][end:]
+
+    return arrays.sub(replace_array, config)
+
+
 # ---- grab sedan item classes + vehicle class -------------------------------------------------
 names = ['CivSedanWheel', 'CivSedanWheel_Ruined', 'CivSedanDoors_Driver', 'CivSedanDoors_CoDriver', 'CivSedanDoors_BackLeft',
          'CivSedanDoors_BackRight', 'CivSedanHood', 'CivSedanTrunk', 'CivilianSedan']
@@ -608,6 +635,8 @@ if NIVA:
     for pat in (r'^\tclass SUG_Forester_Wheel_Black_Ruined\s*:', r'^\tclass SUG_Forester_Wheel_Black\s*:', r'^\tclass SUG_Forester_Wheel_Ruined\s*:', r'^\tclass SUG_Forester_Wheel\s*:', r'^\tclass Slot_NivaWheel_1_1\b', r'^\tclass Slot_NivaWheel_1_2\b', r'^\tclass Slot_NivaWheel_2_1\b', r'^\tclass Slot_NivaWheel_2_2\b'):
         s, e = block(cfg, pat)
         cfg = cfg[:s] + cfg[e:]
+if os.environ.get('SUG_RESTORE_DAMAGE_MATERIALS') != '1':
+    cfg = pristine_health_materials(cfg)
 open(os.path.join(OUT, 'config.cpp'), 'w', encoding='utf-8').write(cfg)
 print('config.cpp written (%d bytes)' % len(cfg))
 

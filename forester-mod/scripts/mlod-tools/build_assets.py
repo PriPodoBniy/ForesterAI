@@ -103,6 +103,7 @@ RHD = os.environ.get('SUG_RHD') == '1' or '--rhd' in sys.argv[3:]
 # door/hood/tailgate items and of the body paint/glass, door trim panels in the four door items, closing panels in the
 # body (blocks "I1" in section 4, "I2" before the write). SUG_NO_INTERIOR=1 reproduces the models without them byte-for-byte.
 INTERIOR = os.environ.get('SUG_NO_INTERIOR') != '1'
+OLD_ZONEMAT = os.environ.get('SUG_OLD_ZONEMAT') == '1'
 # Tailgate opening (branch forester/trunkfix-2, docs/reports/trunkfix.md): the source floor ramp is laid flat up to the closed
 # tailgate and a sill trim goes down under the bumper top, instead of the flat wall + gutter that stood up in the opening
 # and stuck out through the closed tailgate. SUG_OLD_TRUNKWALL=1 reproduces the wall + gutter models byte-for-byte.
@@ -268,6 +269,11 @@ zones['dmgZone_fender_1_1'] = pick(lambda x, y, z: x > 1.0 and abs(z - WZF) < 0.
 zones['dmgZone_fender_2_1'] = pick(lambda x, y, z: x < -1.0 and abs(z - WZF) < 0.8 and -0.95 < y < 0.0 and z < 0.9)
 zones['dmgZone_fender_1_2'] = pick(lambda x, y, z: x > 1.0 and abs(z - WZR) < 0.8 and -0.95 < y < 0.0 and z > 4.45)
 zones['dmgZone_fender_2_2'] = pick(lambda x, y, z: x < -1.0 and abs(z - WZR) < 0.8 and -0.95 < y < 0.0 and z > 4.45)
+if not OLD_ZONEMAT:
+    # Зоны в визуальных LOD получают rvmat из config.cpp. Стекло и обивка
+    # сохраняют свой материал при любом состоянии кузова.
+    for zone, faces in zones.items():
+        zones[zone] = [i for i in faces if face_mat[i] in ('Paint', 'Chassis')]
 zones['light_left'] = pick(lambda x, y, z: z < -0.95 and abs(x - 1.112) < 0.3 and abs(y + 0.407) < 0.2)
 zones['light_right'] = pick(lambda x, y, z: z < -0.95 and abs(x + 1.078) < 0.3 and abs(y + 0.407) < 0.2)
 comp_faces = {}
@@ -374,8 +380,12 @@ def build_item(key):
         log.append('I1 %s: %d inner-shell faces, %d door-card faces (was %d faces)' % (key, len(_tw), _nc, _n0))
     bone = SLOT[key][1]
     allf = list(range(len(sub.faces)))
-    win = [i for i in allf if sub.faces[i]['mat'].endswith('forester_glass.rvmat')]
-    paint = [i for i in allf if i not in set(win)]
+    win = [i for i in allf if sub.faces[i]['mat'] == MATS['Windows'][1]]
+    if OLD_ZONEMAT:
+        glass_faces = set(win)
+        paint = [i for i in allf if i not in glass_faces]
+    else:
+        paint = [i for i in allf if sub.faces[i]['mat'] == MATS['Paint'][1]]
     mlod.new_selection(sub, bone, faces=allf)
     mlod.new_selection(sub, 'dmgZone_doors', faces=paint)
     if win:
