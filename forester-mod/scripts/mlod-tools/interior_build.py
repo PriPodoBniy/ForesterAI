@@ -782,6 +782,8 @@ def body_closing(L, mats, bowl_tex, log, old_trunkwall=False):
         px = [L.pts[v[0]][0] for fi in paint_f for v in L.faces[fi]['verts'][:L.faces[fi]['nv']]]
         rc = round((min(px) + max(px)) / 2.0, 4)     # paint symmetry plane = build_assets RHD_C (RHD mirror plane)
         out['trunk_sill'] = trunk_floor_and_sill(L, ptris, itex, imat, rc, log)
+    if bowl_tex is None:
+        return out
     # ---- headlights: the V2 reflector bowls become double-sided, plus a dark backing plate behind each lens
     bowl = [fi for fi, f in enumerate(L.faces) if f['tex'] == bowl_tex]
     out['bowl_twins'] = flip_faces(L, bowl)
@@ -932,7 +934,7 @@ TG_FEATURES = [
 ]
 
 
-def tailgate_card(sub, n0, centre, obstacles, dy, axis_x, tex, mat, log):
+def tailgate_card(sub, n0, centre, obstacles, dy, axis_x, tex, mat, log, old_trim=False):
     """sub: tailgate visual LOD (local frame), n0: its original faces; obstacles: body triangles (doors closed, local
     frame); dy: final y = source y + dy; axis_x: paint symmetry plane x (source frame). Returns (faces, (lo, hi))."""
     perm = lambda p: (p[2], p[1], p[0])            # noqa: E731  XRay casts along its first coordinate: here z
@@ -986,6 +988,9 @@ def tailgate_card(sub, n0, centre, obstacles, dy, axis_x, tex, mat, log):
                             need = max(need, z + CARD_CLEAR)
             z = min(need, zs - CARD_MIN_DEPTH)
             push_n += z > zs - TG_T + 1e-6
+            if not old_trim and (r in (0, TG_ROWS - 1) or k in (0, TG_COLS - 1)):
+                # Ближняя к краю полоса плавно уходит к наружной панели двери.
+                z = min(z + 0.018, zs - CARD_MIN_DEPTH)
             row.append([x, y, z, zs])
         grid.append(row)
     B = Builder(sub, tex, mat)
@@ -999,10 +1004,16 @@ def tailgate_card(sub, n0, centre, obstacles, dy, axis_x, tex, mat, log):
         fv = (DCL.CARD_Y_TOP - ym) / (DCL.CARD_Y_TOP - DCL.CARD_Y_BOT)
         return (tu0 + (tu1 - tu0) * min(1.0, max(0.0, fu)), tv0 + (tv1 - tv0) * min(1.0, max(0.0, fv)))
     P = lambda g: (g[0], g[1], g[2])                 # noqa: E731
+    grip_y = 1
+    grip_x = TG_COLS // 2 - 1
     for r in range(TG_ROWS - 1):
         for k in range(TG_COLS - 1):
+            if not old_trim and grip_y <= r < grip_y + 2 and grip_x <= k < grip_x + 2:
+                continue
             q = [P(grid[r][k]), P(grid[r][k + 1]), P(grid[r + 1][k + 1]), P(grid[r + 1][k])]
             B.face(q, inward, [card_uv(p) for p in q])
+    if not old_trim:
+        _tailgate_grip(B, grid, grip_x, grip_y, inward)
     # edge strips: card outline -> just in front of the skin
     ring = [grid[0][k] for k in range(TG_COLS)] + [grid[r][TG_COLS - 1] for r in range(1, TG_ROWS)] + \
            [grid[TG_ROWS - 1][k] for k in range(TG_COLS - 2, -1, -1)] + [grid[r][0] for r in range(TG_ROWS - 2, 0, -1)]
@@ -1020,30 +1031,52 @@ def tailgate_card(sub, n0, centre, obstacles, dy, axis_x, tex, mat, log):
             nrm = (-nrm[0], -nrm[1])
         B.quad_tile([P(a), P(b), wb, wa], (nrm[0], nrm[1], 0.0), 'plastic')
 
-    def card_z(x, y):
-        """card surface z at (x, y): bilinear in the grid."""
-        t = (y - rows[0]) / (rows[1] - rows[0])
-        r = min(TG_ROWS - 2, max(0, int(t)))
-        w = min(1.0, max(0.0, t - r))
-        out = []
-        for rr in (r, r + 1):
-            f = (x - (xc - hw[rr])) / (2.0 * hw[rr]) * (TG_COLS - 1)
-            k = min(TG_COLS - 2, max(0, int(f)))
-            u = min(1.0, max(0.0, f - k))
-            out.append(grid[rr][k][2] * (1 - u) + grid[rr][k + 1][2] * u)
-        return out[0] * (1 - w) + out[1] * w
-    for name, x0, x1, fy0, fy1, d0, d1, tile in TG_FEATURES:
-        ya, yb = yl(fy0), yl(fy1)
-        xa, xb = xc + x0, xc + x1
-        zz = [card_z(x, y) for x in (xa, 0.5 * (xa + xb), xb) for y in (ya, yb)]
-        back = max(zz) + 0.006 if d0 == 0.0 else min(zz) - d0
-        front = min(zz) - d1
-        B.box((xa, ya, front), (xb, yb, back), tile, skip=('+z',) if d0 == 0.0 else ())
+    if old_trim:
+        def card_z(x, y):
+            """card surface z at (x, y): bilinear in the grid."""
+            t = (y - rows[0]) / (rows[1] - rows[0])
+            r = min(TG_ROWS - 2, max(0, int(t)))
+            w = min(1.0, max(0.0, t - r))
+            out = []
+            for rr in (r, r + 1):
+                f = (x - (xc - hw[rr])) / (2.0 * hw[rr]) * (TG_COLS - 1)
+                k = min(TG_COLS - 2, max(0, int(f)))
+                u = min(1.0, max(0.0, f - k))
+                out.append(grid[rr][k][2] * (1 - u) + grid[rr][k + 1][2] * u)
+            return out[0] * (1 - w) + out[1] * w
+        for name, x0, x1, fy0, fy1, d0, d1, tile in TG_FEATURES:
+            ya, yb = yl(fy0), yl(fy1)
+            xa, xb = xc + x0, xc + x1
+            zz = [card_z(x, y) for x in (xa, 0.5 * (xa + xb), xb) for y in (ya, yb)]
+            back = max(zz) + 0.006 if d0 == 0.0 else min(zz) - d0
+            front = min(zz) - d1
+            B.box((xa, ya, front), (xb, yb, back), tile, skip=('+z',) if d0 == 0.0 else ())
     faces = B.faces
     lo_ = [min(sub.pts[B.pidx[k]][i] for k in B.pidx) for i in range(3)]
     hi_ = [max(sub.pts[B.pidx[k]][i] for k in B.pidx) for i in range(3)]
     log.append('V2-3 tailgate card: %d faces (%d features), y %.3f..%.3f (final, pre-scale), half width %.3f..%.3f about '
                'x %.4f, depth %.3f, %d of %d grid points pushed toward the skin by body geometry'
-               % (len(faces), len(TG_FEATURES), yf(y_bot), yf(y_top), min(hw), max(hw), axis_x, TG_T, push_n,
+               % (len(faces), len(TG_FEATURES) if old_trim else 1, yf(y_bot), yf(y_top), min(hw), max(hw), axis_x, TG_T, push_n,
                   TG_ROWS * TG_COLS))
     return faces, (lo_, hi_)
+
+
+def _tailgate_grip(builder, grid, x, y, visible):
+    """Утопленная ручка внутри четырёх ячеек: фаска с общей кромкой карты и дно."""
+    ring_grid = ((0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (1, 2), (0, 2), (0, 1))
+    rim = [tuple(grid[y + dy][x + dx][:3]) for dx, dy in ring_grid]
+    cx, cy, cz, _ = grid[y + 1][x + 1]
+    inset = []
+    for px, py, pz in rim:
+        qx = cx + (px - cx) * 0.78
+        qy = cy + (py - cy) * 0.58
+        inset.append((qx, qy, cz + (pz - cz) * 0.72 + 0.024))
+    for i, a in enumerate(rim):
+        j = (i + 1) % len(rim)
+        builder.quad_tile((a, rim[j], inset[j], inset[i]), visible, 'bezel')
+    z = cz + 0.024
+    for i, a in enumerate(inset):
+        b = inset[(i + 1) % len(inset)]
+        uv = [_planar_uv('handle', p[0], p[1], inset[0][0], inset[2][0], inset[4][1], inset[0][1])
+              for p in (a, b, (cx, cy, z))]
+        builder.face((a, b, (cx, cy, z)), visible, uv)

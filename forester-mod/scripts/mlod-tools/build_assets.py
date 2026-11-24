@@ -115,6 +115,11 @@ OLD_VISUAL2 = os.environ.get('SUG_OLD_VISUAL2') == '1'
 OLD_DASHCAP = OLD_VISUAL2 or os.environ.get('SUG_OLD_DASHCAP') == '1'
 OLD_TAILGATE = OLD_VISUAL2 or os.environ.get('SUG_OLD_TAILGATE') == '1'
 import interior_build as IB          # noqa: E402  (only used when INTERIOR)
+import headlight_build as HB         # noqa: E402
+
+# Откат фар к варианту с прямоугольной чашей и старой селекцией.
+OLD_HEADLIGHT = os.environ.get('SUG_OLD_HEADLIGHT') == '1'
+OLD_TAILGATE_TRIM = os.environ.get('SUG_OLD_TAILGATE_TRIM') == '1'
 
 lods = mlod.parse(SRC)
 R0, R1, GEO, MEM, VGEO, FGEO = lods
@@ -269,13 +274,21 @@ zones['dmgZone_fender_1_1'] = pick(lambda x, y, z: x > 1.0 and abs(z - WZF) < 0.
 zones['dmgZone_fender_2_1'] = pick(lambda x, y, z: x < -1.0 and abs(z - WZF) < 0.8 and -0.95 < y < 0.0 and z < 0.9)
 zones['dmgZone_fender_1_2'] = pick(lambda x, y, z: x > 1.0 and abs(z - WZR) < 0.8 and -0.95 < y < 0.0 and z > 4.45)
 zones['dmgZone_fender_2_2'] = pick(lambda x, y, z: x < -1.0 and abs(z - WZR) < 0.8 and -0.95 < y < 0.0 and z > 4.45)
+if OLD_HEADLIGHT:
+    lenses = {
+        'light_left': pick(lambda x, y, z: z < -0.95 and abs(x - 1.112) < 0.3 and abs(y + 0.407) < 0.2),
+        'light_right': pick(lambda x, y, z: z < -0.95 and abs(x + 1.078) < 0.3 and abs(y + 0.407) < 0.2),
+    }
+else:
+    lenses = HB.source_lenses(R1, (i for i in range(len(R1.faces)) if i not in moving_all),
+                              DY - (WHEEL_R - 0.6332), DZ)
 if not OLD_ZONEMAT:
-    # Зоны в визуальных LOD получают rvmat из config.cpp. Стекло и обивка
-    # сохраняют свой материал при любом состоянии кузова.
+    # Визуальные зоны получают rvmat из config.cpp. Стёкла, обивка и новые
+    # линзы фар сохраняют свой материал при любом состоянии кузова.
+    lens_faces = set() if OLD_HEADLIGHT else set().union(*lenses.values())
     for zone, faces in zones.items():
-        zones[zone] = [i for i in faces if face_mat[i] in ('Paint', 'Chassis')]
-zones['light_left'] = pick(lambda x, y, z: z < -0.95 and abs(x - 1.112) < 0.3 and abs(y + 0.407) < 0.2)
-zones['light_right'] = pick(lambda x, y, z: z < -0.95 and abs(x + 1.078) < 0.3 and abs(y + 0.407) < 0.2)
+        zones[zone] = [i for i in faces if face_mat[i] in ('Paint', 'Chassis') and i not in lens_faces]
+zones.update(lenses)
 comp_faces = {}
 for i, c in enumerate(comp_of):
     comp_faces.setdefault(c, []).append(i)
@@ -373,7 +386,8 @@ def build_item(key):
                 if all(mn[_k] - c[_k] - 0.1 < sum(_p[_k] for _p in _ps) / len(_ps) < mx[_k] - c[_k] + 0.1 for _k in range(3)):
                     for _k in range(1, _f['nv'] - 1):
                         _obs.append((_ps[0], _ps[_k], _ps[_k + 1]))
-            _cf, _bb = IB.tailgate_card(sub, _n0, c, _obs, DY, BODY_AXIS_X, MATS['Interior'][0], MATS['Interior'][1], log)
+            _cf, _bb = IB.tailgate_card(sub, _n0, c, _obs, DY, BODY_AXIS_X, MATS['Interior'][0], MATS['Interior'][1], log,
+                                          old_trim=OLD_TAILGATE_TRIM)
             _nc = len(_cf)
             assert all(mn[_k] - c[_k] - 1e-6 <= _bb[0][_k] and _bb[1][_k] <= mx[_k] - c[_k] + 1e-6 for _k in range(3)), \
                 ('tailgate card outside the tailgate bounding box', _bb, mn, mx)
@@ -1359,10 +1373,14 @@ def v2_headlight(L, lens_sel, proxy_sel):
 
 
 for _k in (0, 1):
-    for _lens, _prx in V2_LIGHTS:
-        _r = v2_headlight(lods[_k], _lens, _prx)
-        log.append('V2 headlight %s (LOD res %s): lens front z %s, back z %s, bulb proxy moved %+.3f m to z %s, bowl 5 quads'
-                   % (_prx, lods[_k].res, _r['front'], _r['back'], _r['bulb_dz'], _r['bulb_z']))
+    if OLD_HEADLIGHT:
+        for _lens, _prx in V2_LIGHTS:
+            _r = v2_headlight(lods[_k], _lens, _prx)
+            log.append('V2 headlight %s (LOD res %s): lens front z %s, back z %s, bulb proxy moved %+.3f m to z %s, bowl 5 quads'
+                       % (_prx, lods[_k].res, _r['front'], _r['back'], _r['bulb_dz'], _r['bulb_z']))
+    else:
+        lods[_k] = HB.build(lods[_k], V2_LIGHTS, P + 'forester_lights.rvmat', MATS['Chassis'][1],
+                             v2_ray_z, WHEEL_R - 0.6332, log)
 # -------------------------------------------------------------------- 10b. instrument-cluster dial faces: own texture + planar UVs
 # The four dial FACES (flat discs carrying the scale) get their own texture forester_gauges_co.paa (1024x1024 atlas, four
 # 512x512 cells) and planar UVs in set 0 (face records AND the set-0 '#UVSet#' tag). Material/rvmat stay unchanged, faces stay
@@ -1935,7 +1953,7 @@ if INTERIOR:
         _n0 = len(_L.faces)
         _tw = IB.flip_faces(_L, _fl)
         log.append('I2 body inner shell (LOD res %s): %d reversed twins of paint/glass faces (was %d faces)' % (_L.res, len(_tw), _n0))
-        _bc = IB.body_closing(_L, MATS, V2_BOWL_TEX, log, old_trunkwall=OLD_TRUNKWALL)
+        _bc = IB.body_closing(_L, MATS, V2_BOWL_TEX if OLD_HEADLIGHT else None, log, old_trunkwall=OLD_TRUNKWALL)
         log.append('I2 body closing (LOD res %s): %s, total %d faces now' % (_L.res, ', '.join('%s %d' % (k, len(v)) for k, v in _bc.items()), len(_L.faces)))
 # ==================================================================== E1. ENGINE BAY (visual-2, engine_build.py; SUG_OLD_ENGINE=1: Niva proxy)
 # Procedural engine instead of the vanilla Niva engine proxy, the same in LHD and RHD (after R2: not mirrored).
