@@ -139,13 +139,15 @@ def apply_gain(buf, db):
     return array('f', (max(-1.0, min(1.0, v * g)) for v in buf))
 
 
-def normalise(buf, lufs, tp_max=-1.0):
-    li, tp = measure_loudness(buf)
-    if not math.isfinite(li):
-        return buf, 0.0
-    gain = lufs - li
-    if tp + gain > tp_max:
-        gain = tp_max - tp
+def normalise(buf, lufs, tp_max=-1.0, looped=False):
+    measured = buf
+    if looped and 0 < len(buf) < round(0.4 * SR):
+        # Короткий луп в игре повторяется. Окну R128 не хватает одиночного цикла короче 400 мс.
+        measured = buf * math.ceil(SR / len(buf))
+    li, tp = measure_loudness(measured)
+    gain = lufs - li if math.isfinite(li) else 0.0
+    if math.isfinite(tp):
+        gain = min(gain, tp_max - tp)
     return apply_gain(buf, gain), gain
 
 
@@ -215,7 +217,7 @@ def make_loop(src, out, start, dur, xfade=0.25, lufs=-16.0, tp=-1.0, src_rpm=Non
         if L2 > xn:
             seg = seg[:L2 + xn]
     loop = crossfade_loop(seg, xn, curve)
-    loop, gain = normalise(loop, lufs, tp)
+    loop, gain = normalise(loop, lufs, tp, looped=True)
     encode_ogg(loop, out, quality)
     return {'out': out, 'samples': len(loop), 'seconds': len(loop) / SR, 'ratio': ratio, 'gain_db': gain}
 
@@ -266,12 +268,13 @@ def cmd_batch(a):
             waiting.append('%s (source file %s not found)' % (e['name'], src))
             continue
         out = os.path.join(root, e['out'].replace('\\', os.sep).replace('/', os.sep))
+        tp = e.get('tp', -1.0)
         if e.get('mode', 'loop') == 'loop':
-            r = make_loop(src, out, e['start'], e['dur'], e.get('xfade', 0.25), e.get('lufs', -16), -1.0,
+            r = make_loop(src, out, e['start'], e['dur'], e.get('xfade', 0.25), e.get('lufs', -16), tp,
                           e.get('src_rpm'), e.get('target_rpm'), e.get('cyl', 4), e.get('snap', False))
         else:
             r = make_oneshot(src, out, e['start'], e['dur'], e.get('fade_in', 0.005), e.get('fade_out', 0.05),
-                             e.get('lufs', -16), -1.0, e.get('src_rpm'), e.get('target_rpm'))
+                             e.get('lufs', -16), tp, e.get('src_rpm'), e.get('target_rpm'))
         done += 1
         print('OK  ', e['name'], json.dumps(r))
     for w in waiting:
@@ -348,6 +351,14 @@ def cmd_selftest(a):
         check('oneshot format+length', info['codec'] == 'vorbis' and info['channels'] == 1 and abs(info['duration'] - 1.0) < 0.02,
               '%.3f s, %d bytes' % (info['duration'], info['bytes']))
         check('oneshot fades', abs(d1[0]) < 0.02 and abs(d1[-1]) < 0.02, 'first %.4f last %.4f' % (d1[0], d1[-1]))
+
+        short = decode(src, 1.0, 0.2)
+        normalized, _ = normalise(short, -20.0, looped=True)
+        li, _ = measure_loudness(normalized * 5)
+        check('short loop loudness', abs(li + 20) <= 0.5, '%.1f LUFS when repeated' % li)
+        normalized, _ = normalise(short, -16.0, -8.0)
+        _, tp = measure_loudness(normalized)
+        check('short oneshot peak ceiling', tp <= -7.9, '%.1f dBTP (max -8)' % tp)
     finally:
         if not a.keep:
             shutil.rmtree(work, ignore_errors=True)
