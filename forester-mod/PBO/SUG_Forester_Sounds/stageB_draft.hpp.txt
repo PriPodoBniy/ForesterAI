@@ -1,0 +1,227 @@
+// ============================================================================================================
+// SUG_Forester_Sounds - STAGE B DRAFT (own Subaru EJ20 recordings). NOT ACTIVE.
+// This file ends in .txt on purpose: config.cpp does not include it and build_sounds.ps1 packs only *.ogg,
+// so it changes nothing in game until it is activated (see docs/sounds-plan.md, section "Activation").
+//
+// Prerequisites before activation:
+//   1. owner consents to downloads; source files fetched by hand (freesound needs a login)
+//   2. loops cut with scripts/sound-tools/make_loops.py (manifest: scripts/sound-tools/loops_manifest.json)
+//      into PBO/SUG_Forester_Sounds/sounds/... (paths below, without .ogg)
+//   3. python -I scripts/sound-tools/check_sounds.py lists 0 missing files for this draft
+//
+// Engine model (gameplay config): rpmIdle=900, rpmRedline=6800, torque curve to 7200.
+// Loop recording pitch (RPM_REC) = band centre; pitch follows rpm/RPM_REC.
+//   band  RPM_REC  fade in (rpm)   fade out (rpm)
+//   Rpm0     900   always          1200 -> 1700
+//   Rpm1    1800   1200 -> 1700    2100 -> 2700
+//   Rpm2    2800   2100 -> 2700    3100 -> 3800
+//   Rpm3    3900   3100 -> 3800    4300 -> 5000
+//   Rpm4    5100   4300 -> 5000    5500 -> 6200
+//   Rpm5    6300   5500 -> 6200    none (limiter region)
+// Each fade-out uses the same rpm interval as the next band's fade-in, so the two gains sum to 1.
+// Load layers ("Ext") are weighted by (thrust factor [0.1,0.4]), offload layers by 1 minus the same term.
+// Cabin: ((1 - 0.3*doors) max campos) - quieter inside with doors closed, full outside.
+//   (controllers engineOn, rpm, thrust, doors, campos, speed: names as used in public vehicle sound configs;
+//    'factor [a,b]' = 0 at a, 1 at b, linear. TODO verify against P:\DZ\sounds\... that 'campos' is 1 outside.)
+// All volumes / ranges are first guesses: tune by ear in DayZDiag.
+// ============================================================================================================
+
+class CfgSoundShaders
+{
+	class SUG_Forester_Engine_Base_SoundShader
+	{
+		range=120; // TODO tune (vanilla car engines are audible roughly 80-150 m; not verified)
+	};
+	// ---- load (on throttle) ----
+	class SUG_Forester_Engine_Ext_Rpm0_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_rpm0",1}};
+		frequency="rpm / 900";
+		volume="engineOn * 0.8 * (1 - (rpm factor [1200,1700])) * ((1 - 0.3*doors) max campos)";
+	};
+	class SUG_Forester_Engine_Ext_Rpm1_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_rpm1",1}};
+		frequency="rpm / 1800";
+		volume="engineOn * 0.85 * (rpm factor [1200,1700]) * (1 - (rpm factor [2100,2700])) * (thrust factor [0.1,0.4]) * ((1 - 0.3*doors) max campos)";
+	};
+	class SUG_Forester_Engine_Ext_Rpm2_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_rpm2",1}};
+		frequency="rpm / 2800";
+		volume="engineOn * 0.9 * (rpm factor [2100,2700]) * (1 - (rpm factor [3100,3800])) * (thrust factor [0.1,0.4]) * ((1 - 0.3*doors) max campos)";
+	};
+	class SUG_Forester_Engine_Ext_Rpm3_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_rpm3",1}};
+		frequency="rpm / 3900";
+		volume="engineOn * 0.95 * (rpm factor [3100,3800]) * (1 - (rpm factor [4300,5000])) * (thrust factor [0.1,0.4]) * ((1 - 0.3*doors) max campos)";
+	};
+	class SUG_Forester_Engine_Ext_Rpm4_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_rpm4",1}};
+		frequency="rpm / 5100";
+		volume="engineOn * 1.0 * (rpm factor [4300,5000]) * (1 - (rpm factor [5500,6200])) * (thrust factor [0.1,0.4]) * ((1 - 0.3*doors) max campos)";
+	};
+	class SUG_Forester_Engine_Ext_Rpm5_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_rpm5",1}};
+		frequency="rpm / 6300";
+		volume="engineOn * 1.0 * (rpm factor [5500,6200]) * (thrust factor [0.1,0.4]) * ((1 - 0.3*doors) max campos)";
+	};
+	// ---- offload (throttle closed, engine braking) ----
+	class SUG_Forester_Engine_Offload_Ext_Rpm1_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_offload_rpm1",1}};
+		frequency="rpm / 1800";
+		volume="engineOn * 0.7 * (rpm factor [1200,1700]) * (1 - (rpm factor [2100,2700])) * (1 - (thrust factor [0.1,0.4])) * ((1 - 0.3*doors) max campos)";
+	};
+	class SUG_Forester_Engine_Offload_Ext_Rpm2_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_offload_rpm2",1}};
+		frequency="rpm / 2800";
+		volume="engineOn * 0.7 * (rpm factor [2100,2700]) * (1 - (rpm factor [3100,3800])) * (1 - (thrust factor [0.1,0.4])) * ((1 - 0.3*doors) max campos)";
+	};
+	class SUG_Forester_Engine_Offload_Ext_Rpm3_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_offload_rpm3",1}};
+		frequency="rpm / 3900";
+		volume="engineOn * 0.75 * (rpm factor [3100,3800]) * (1 - (rpm factor [4300,5000])) * (1 - (thrust factor [0.1,0.4])) * ((1 - 0.3*doors) max campos)";
+	};
+	class SUG_Forester_Engine_Offload_Ext_Rpm4_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_offload_rpm4",1}};
+		frequency="rpm / 5100";
+		volume="engineOn * 0.8 * (rpm factor [4300,5000]) * (1 - (rpm factor [5500,6200])) * (1 - (thrust factor [0.1,0.4])) * ((1 - 0.3*doors) max campos)";
+	};
+	class SUG_Forester_Engine_Offload_Ext_Rpm5_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_offload_rpm5",1}};
+		frequency="rpm / 6300";
+		volume="engineOn * 0.8 * (rpm factor [5500,6200]) * (1 - (thrust factor [0.1,0.4])) * ((1 - 0.3*doors) max campos)";
+	};
+	// ---- turbo spool: extra loop layer, only with real throttle above ~2800 rpm ----
+	class SUG_Forester_Turbo_Spool_SoundShader: SUG_Forester_Engine_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_turbo_spool",1}};
+		frequency="0.85 + 0.35 * (rpm factor [2800,6500])";
+		volume="engineOn * 0.45 * (rpm factor [2800,4000]) * (thrust factor [0.5,0.9]) * ((1 - 0.3*doors) max campos)";
+	};
+	// ---- one-shots (played from script, see docs/sounds-plan.md) ----
+	class SUG_Forester_OneShot_Base_SoundShader
+	{
+		range=60; // TODO tune
+		volume=1;
+	};
+	class SUG_Forester_Engine_Start_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_start",1}};
+	};
+	class SUG_Forester_Engine_Stop_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_engine_stop",1}};
+	};
+	class SUG_Forester_Turbo_BOV_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		samples[]={{"SUG_Forester_Sounds\sounds\engine\sug_forester_turbo_bov",1}};
+	};
+	class SUG_Forester_Door_Open_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		range=30;
+		samples[]={{"SUG_Forester_Sounds\sounds\body\sug_forester_door_open",1}};
+	};
+	class SUG_Forester_Door_Close_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		range=30;
+		samples[]={{"SUG_Forester_Sounds\sounds\body\sug_forester_door_close",1}};
+	};
+	class SUG_Forester_Hood_Close_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		range=30;
+		samples[]={{"SUG_Forester_Sounds\sounds\body\sug_forester_hood_close",1}};
+	};
+	class SUG_Forester_Trunk_Open_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		range=30;
+		samples[]={{"SUG_Forester_Sounds\sounds\body\sug_forester_trunk_open",1}};
+	};
+	class SUG_Forester_Trunk_Close_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		range=30;
+		samples[]={{"SUG_Forester_Sounds\sounds\body\sug_forester_trunk_close",1}};
+	};
+	class SUG_Forester_Horn_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		range=200;
+		samples[]={{"SUG_Forester_Sounds\sounds\body\sug_forester_horn_loop",1}};
+	};
+	class SUG_Forester_Horn_Short_SoundShader: SUG_Forester_OneShot_Base_SoundShader
+	{
+		range=200;
+		samples[]={{"SUG_Forester_Sounds\sounds\body\sug_forester_horn_short",1}};
+	};
+};
+
+class CfgSoundSets
+{
+	// vanilla bases (exist in DZ_Sounds_Effects, see scripts/sound-tools/vanilla_soundsets.txt). Inheriting keeps
+	// vanilla 3D processing / attenuation / loop flags, so we do not have to guess those parameter names.
+	class baseEngineCivilianSedan_EXT_SoundSet;
+	class baseVehiclesCivilianSedan_SoundSet;
+
+	class SUG_Forester_Engine_Ext_Rpm0_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Ext_Rpm0_SoundShader"}; };
+	class SUG_Forester_Engine_Ext_Rpm1_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Ext_Rpm1_SoundShader"}; };
+	class SUG_Forester_Engine_Ext_Rpm2_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Ext_Rpm2_SoundShader"}; };
+	class SUG_Forester_Engine_Ext_Rpm3_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Ext_Rpm3_SoundShader"}; };
+	class SUG_Forester_Engine_Ext_Rpm4_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Ext_Rpm4_SoundShader"}; };
+	class SUG_Forester_Engine_Ext_Rpm5_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Ext_Rpm5_SoundShader"}; };
+	class SUG_Forester_Engine_Offload_Ext_Rpm1_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Offload_Ext_Rpm1_SoundShader"}; };
+	class SUG_Forester_Engine_Offload_Ext_Rpm2_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Offload_Ext_Rpm2_SoundShader"}; };
+	class SUG_Forester_Engine_Offload_Ext_Rpm3_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Offload_Ext_Rpm3_SoundShader"}; };
+	class SUG_Forester_Engine_Offload_Ext_Rpm4_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Offload_Ext_Rpm4_SoundShader"}; };
+	class SUG_Forester_Engine_Offload_Ext_Rpm5_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Engine_Offload_Ext_Rpm5_SoundShader"}; };
+	class SUG_Forester_Turbo_Spool_SoundSet: baseEngineCivilianSedan_EXT_SoundSet { soundShaders[]={"SUG_Forester_Turbo_Spool_SoundShader"}; };
+
+	// one-shots: same base as vanilla CivilianSedan_engine_start/stop_SoundSet
+	class SUG_Forester_Engine_Start_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Engine_Start_SoundShader"}; };
+	class SUG_Forester_Engine_Stop_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Engine_Stop_SoundShader"}; };
+	class SUG_Forester_Turbo_BOV_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Turbo_BOV_SoundShader"}; };
+	class SUG_Forester_Door_Open_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Door_Open_SoundShader"}; };
+	class SUG_Forester_Door_Close_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Door_Close_SoundShader"}; };
+	class SUG_Forester_Hood_Close_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Hood_Close_SoundShader"}; };
+	class SUG_Forester_Trunk_Open_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Trunk_Open_SoundShader"}; };
+	class SUG_Forester_Trunk_Close_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Trunk_Close_SoundShader"}; };
+	// horn: the long horn must loop while the key is held. TODO verify against P:\DZ\sounds\... how vanilla
+	// CivilianSedan_Horn_SoundSet sets loop / which base it uses, and copy that base here instead of loop=1.
+	class SUG_Forester_Horn_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Horn_SoundShader"}; loop=1; };
+	class SUG_Forester_Horn_Short_SoundSet: baseVehiclesCivilianSedan_SoundSet { soundShaders[]={"SUG_Forester_Horn_Short_SoundShader"}; };
+};
+
+// ---- class Sounds for Stage B (replace the engine lines of the active config.cpp with these) --------------
+//	soundSetsFilter[]=
+//	{
+//		"SUG_Forester_Engine_Ext_Rpm0_SoundSet",
+//		"SUG_Forester_Engine_Ext_Rpm1_SoundSet",
+//		"SUG_Forester_Engine_Ext_Rpm2_SoundSet",
+//		"SUG_Forester_Engine_Ext_Rpm3_SoundSet",
+//		"SUG_Forester_Engine_Ext_Rpm4_SoundSet",
+//		"SUG_Forester_Engine_Ext_Rpm5_SoundSet",
+//		"SUG_Forester_Engine_Offload_Ext_Rpm1_SoundSet",
+//		"SUG_Forester_Engine_Offload_Ext_Rpm2_SoundSet",
+//		"SUG_Forester_Engine_Offload_Ext_Rpm3_SoundSet",
+//		"SUG_Forester_Engine_Offload_Ext_Rpm4_SoundSet",
+//		"SUG_Forester_Engine_Offload_Ext_Rpm5_SoundSet",
+//		"SUG_Forester_Turbo_Spool_SoundSet",
+//		"CivilianSedan_Engine_Ext_Broken_SoundSet",
+//		... keep all vanilla tyre / skid / rain lines of Stage A unchanged ...
+//	};
+//
+// ---- script side (owned by the gameplay workstream: PBO/SUG_Forester/scripts/4_World/SUG_Forester.c) ------
+//	m_EngineStartOK      = "SUG_Forester_Engine_Start_SoundSet";
+//	m_EngineStop         = "SUG_Forester_Engine_Stop_SoundSet";
+//	m_CarDoorOpenSound   = "SUG_Forester_Door_Open_SoundSet";
+//	m_CarDoorCloseSound  = "SUG_Forester_Door_Close_SoundSet";
+//	m_HornComponent.RegisterSound(VehicleHornMode.SHORT, "SUG_Forester_Horn_Short_SoundSet");
+//	m_HornComponent.RegisterSound(VehicleHornMode.LONG,  "SUG_Forester_Horn_SoundSet");
+//	(failed-start / stop-fuel variants stay vanilla CivilianSedan_*; hood/trunk/BOV need new script hooks:
+//	 TODO verify which vanilla CarScript events exist for them before writing any code.)

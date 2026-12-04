@@ -1,0 +1,11 @@
+name = "SUG Forester";
+picture = "";
+logo = "";
+logoSmall = "";
+logoOver = "";
+tooltip = "Subaru Forester SF5 Turbo";
+overview = "Subaru Forester SF5 Turbo: AWD turbo wagon with removable doors, hood, tailgate and wheels. Version 0.2.";
+author = "SUG";
+version = "0.2";
+versionPath = "";
+action = "";

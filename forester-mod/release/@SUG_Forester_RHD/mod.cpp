@@ -1,0 +1,11 @@
+name = "SUG Forester RHD";
+picture = "";
+logo = "";
+logoSmall = "";
+logoOver = "";
+tooltip = "Subaru Forester SF5 Turbo, right-hand drive";
+overview = "Right-hand-drive Subaru Forester SF5 Turbo (class SUG_Forester_RHD). Add-on: needs @SUG_Forester loaded too. Version 0.2.";
+author = "SUG";
+version = "0.2";
+versionPath = "";
+action = "";

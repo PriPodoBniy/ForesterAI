@@ -1,0 +1,11 @@
+name = "SUG Forester";
+picture = "";
+logo = "";
+logoSmall = "";
+logoOver = "";
+tooltip = "Subaru Forester SF5 Turbo";
+overview = "Subaru Forester SF5 Turbo: all-wheel drive, left-hand drive. Prototype.";
+author = "SUG";
+version = "0.2";
+versionPath = "";
+action = "";

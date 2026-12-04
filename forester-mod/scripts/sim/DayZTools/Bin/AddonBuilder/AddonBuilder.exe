@@ -1,0 +1,2 @@
+#!/bin/bash
+src="$1"; out="$2"; mkdir -p "$out"; echo "fake pbo of $src" > "$out/$(basename "$src").pbo"; echo "Build Successful"
